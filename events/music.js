@@ -265,6 +265,15 @@ const sessionManager = {
 };
 
 const lyricIntervals = new Map();
+// Emoji lirik: sama dengan emoji di embed Now Playing / tombol musik
+const customEmoji = require('../funeconomy/customEmoji');
+const LY = {
+    lyrics: '<:1000004994:1559504556017324112>',
+    nowPlaying: '<:nowplaying:1563476977531224115>',
+    duration: '<:duration:1563476982044426342>',
+    stop: '<:1000004997:1559504562187145237>'
+};
+const rerollEmoji = () => customEmoji.get('reroll') || '🔄';
 const LYRICS_LEAD_MS = 700; // lirik ditampilkan 0,7 detik lebih awal untuk menutup jeda edit pesan
 const queueDisplayTimeouts = new Map();
 
@@ -1378,7 +1387,7 @@ module.exports = (client) => {
                 if (!player.current) {
                     const noTrackContainer = advancedMessageManager.createV2Container('warning')
                         .addTextDisplayComponents(
-                            textDisplay => textDisplay.setContent('**🎵 NO TRACK PLAYING**\n\nNo song is currently active.\n\n*Start playing music to view lyrics.*')
+                            textDisplay => textDisplay.setContent(`**${LY.nowPlaying} NO TRACK PLAYING**\n\nNo song is currently active.\n\n*Start playing music to view lyrics.*`)
                         );
 
                     const noTrackReply = await interaction.editReply({
@@ -1415,7 +1424,7 @@ module.exports = (client) => {
                         new ButtonBuilder()
                             .setCustomId('v2_lyrics_force_restart')
                             .setLabel('Force Restart Lyrics')
-                            .setEmoji('🔄')
+                            .setEmoji(rerollEmoji())
                             .setStyle(ButtonStyle.Success)
                     );
 
@@ -1459,7 +1468,7 @@ module.exports = (client) => {
 
                 const loadingContainer = advancedMessageManager.createV2Container('info')
                     .addTextDisplayComponents(
-                        textDisplay => textDisplay.setContent('**🎤 LOADING LYRICS**\n\nSearching for lyrics...\n\n*Please wait while we fetch the lyrics.*')
+                        textDisplay => textDisplay.setContent(`**${LY.lyrics} LOADING LYRICS**\n\nSearching for lyrics...\n\n*Please wait while we fetch the lyrics.*`)
                     );
 
                 const loadingReply = await interaction.editReply({
@@ -1523,13 +1532,13 @@ module.exports = (client) => {
 
                 const lyricsContainer = advancedMessageManager.createV2Container('lyrics')
                     .addTextDisplayComponents(
-                        textDisplay => textDisplay.setContent(`**🎤 LIVE LYRICS**`)
+                        textDisplay => textDisplay.setContent(`**${LY.lyrics} LIVE LYRICS**`)
                     )
                     .addSeparatorComponents(separator => separator)
                     .addSectionComponents(
                         section => section
                             .addTextDisplayComponents(
-                                textDisplay => textDisplay.setContent(`**${track.title}**\n*${track.author}*\n\n🔄 Syncing lyrics...`)
+                                textDisplay => textDisplay.setContent(`**${track.title}**\n*${track.author}*\n\n${rerollEmoji()} Syncing lyrics...`)
                             )
                             .setThumbnailAccessory(
                                 thumbnail => thumbnail
@@ -1543,17 +1552,17 @@ module.exports = (client) => {
                     new ButtonBuilder()
                         .setCustomId('v2_lyrics_full')
                         .setLabel('Full Lyrics')
-                        .setEmoji('📜')
+                        .setEmoji(LY.lyrics)
                         .setStyle(ButtonStyle.Primary),
                     new ButtonBuilder()
                         .setCustomId('v2_lyrics_stop_final')
                         .setLabel('Stop & Disable')
-                        .setEmoji('⏹️')
+                        .setEmoji(LY.stop)
                         .setStyle(ButtonStyle.Danger),
                     new ButtonBuilder()
                         .setCustomId('v2_lyrics_restart')
                         .setLabel('Restart')
-                        .setEmoji('🔄')
+                        .setEmoji(rerollEmoji())
                         .setStyle(ButtonStyle.Secondary)
                 );
 
@@ -1610,7 +1619,7 @@ module.exports = (client) => {
 
                             const autoCleanupContainer = advancedMessageManager.createV2Container('info')
                                 .addTextDisplayComponents(
-                                    textDisplay => textDisplay.setContent('**🎤 LYRICS AUTO-CLOSED**\nTrack ended or changed.')
+                                    textDisplay => textDisplay.setContent(`**${LY.lyrics} LYRICS AUTO-CLOSED**\nTrack ended or changed.`)
                                 );
 
                             await lyricsMessage.edit({
@@ -1657,7 +1666,7 @@ module.exports = (client) => {
 
                         const updatedContainer = advancedMessageManager.createV2Container('lyrics')
                             .addTextDisplayComponents(
-                                textDisplay => textDisplay.setContent(`**🎤 LIVE LYRICS**`)
+                                textDisplay => textDisplay.setContent(`**${LY.lyrics} LIVE LYRICS**`)
                             )
                             .addSeparatorComponents(separator => separator)
                             .addSectionComponents(
@@ -1668,7 +1677,7 @@ module.exports = (client) => {
                                             `*${track.author}*`,
                                             `-# Lyrics source: ${lyricsResult.source}`,
                                             '',
-                                            visibleLines || '🎵 *Waiting for lyrics...*'
+                                            visibleLines || `${LY.nowPlaying} *Waiting for lyrics...*`
                                         ].join('\n'))
                                     )
                                     .setThumbnailAccessory(
@@ -1679,7 +1688,7 @@ module.exports = (client) => {
                             )
                             .addSeparatorComponents(separator => separator)
                             .addTextDisplayComponents(
-                                textDisplay => textDisplay.setContent(`**⏱️ Progress:** ${Math.floor(currentTime / 60)}:${(currentTime % 60).toString().padStart(2, '0')} / ${Math.floor(songDuration / 60)}:${(songDuration % 60).toString().padStart(2, '0')}\n**🎵 Line:** ${Math.min(currentLineIndex + 1, lines.length)} of ${lines.length}`)
+                                textDisplay => textDisplay.setContent(`**${LY.duration} Progress:** ${Math.floor(currentTime / 60)}:${(currentTime % 60).toString().padStart(2, '0')} / ${Math.floor(songDuration / 60)}:${(songDuration % 60).toString().padStart(2, '0')}\n**${LY.nowPlaying} Line:** ${Math.min(currentLineIndex + 1, lines.length)} of ${lines.length}`)
                             );
 
                         await lyricsMessage.edit({
