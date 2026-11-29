@@ -164,6 +164,7 @@ const SCALE = 3;
 const BG = '#252429';
 const LINE = '#d8d8d8';
 const BOX = 66;
+const MIN_ROWS = 3;
 
 /**
  * Gambar state battle saat ini (state hewan sudah disesuaikan dengan turn yang ditampilkan).
@@ -174,7 +175,7 @@ async function renderBattleImage(playerTeam, enemyTeam) {
     const { createCanvas } = canvasLib();
     const left = playerTeam.map(describe);
     const right = enemyTeam.map(describe);
-    const rows = Math.max(left.length, right.length, 1);
+    const rows = Math.max(left.length, right.length, MIN_ROWS); // seperti OwO: selalu 3 baris, slot yang tidak terisi digambar kosong
     const H = TOP + rows * ROW_H - 1;
 
     const wanted = new Set();
