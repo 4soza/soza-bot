@@ -1,6 +1,6 @@
 /*
  * Pesan event otomatis (Components V2, gaya OwO "Dec Event FAQ").
- * Muncul saat ada yang memakai command fun economy selama event aktif, paling cepat 2 jam sekali per server.
+ * Muncul saat daily berhasil diambil selama event aktif (tanpa jeda, tidak muncul saat daily masih cooldown).
  * Jendela event diambil dari zoo/data.js (EVENTS), jadi cukup ubah tanggal di sana.
  */
 const { EVENTS, ANIMALS, RANKS } = require('./zoo/data');
@@ -9,11 +9,9 @@ const gems = require('./zoo/gems');
 const emojis = require('./customEmoji');
 const cfg = require('./config');
 
-const COOLDOWN_MS = 2 * 60 * 60 * 1000; // jeda pesan otomatis: 2 jam
 const V2 = 32768;
 const COLOR = 0x7ab8f5;
 const EVENT_ITEMS_PER_DAY = 10;
-const lastShown = new Map(); // guildId -> waktu (ms) pesan event terakhir
 
 const text = (content) => ({ type: 10, content });
 const sep = () => ({ type: 14, divider: true, spacing: 1 });
@@ -104,15 +102,12 @@ function render(event, now = Date.now()) {
     };
 }
 
-/* Panggil setelah command fun economy jalan. Kirim pesan event kalau event aktif dan server ini belum dapat dalam 2 jam. */
-async function maybeAnnounce(channel, guildId, now = Date.now()) {
-    if (!channel || !guildId) return null;
+/* Dipanggil saat daily berhasil diambil (bukan saat cooldown). Tanpa jeda, berlaku untuk semua orang; hanya saat event aktif. */
+async function announce(channel, now = Date.now()) {
+    if (!channel) return null;
     const event = activeEvent(now);
     if (!event) return null;
-    if (now - (lastShown.get(guildId) ?? 0) < COOLDOWN_MS) return null;
-    lastShown.set(guildId, now); // ditandai dulu supaya command bersamaan tidak mengirim dobel
-    if (lastShown.size > 2000) for (const [id, t] of lastShown) if (now - t >= COOLDOWN_MS) lastShown.delete(id);
     return channel.send(render(event, now));
 }
 
-module.exports = { maybeAnnounce, activeEvent, windowOf, formatLeft, render, COOLDOWN_MS };
+module.exports = { announce, activeEvent, windowOf, formatLeft, render };
