@@ -26,6 +26,7 @@ function withTimeout(promise, timeoutMs, label) {
     return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
 }
 
+const SEARCH_BATCH = 8; // jumlah lagu playlist yang dicari bersamaan
 const guildPlayLocks = new Map();
 const nodeHealthCache = new WeakMap();
 let nodeResolutionQueue = Promise.resolve();
@@ -372,15 +373,33 @@ module.exports = {
                     }
                 }
 
-                for (const searchQuery of queries) {
+                // Cari beberapa lagu sekaligus (SEARCH_BATCH per putaran) supaya playlist cepat masuk.
+                // Lagu pertama dicari sendirian dulu agar musik langsung mulai; urutan queue tetap sama.
+                const searchOne = async (searchQuery) => {
                     try {
-                        const result = await resolveTrack(lastAttemptNode, searchQuery);
-                        if (result?.tracks?.length) {
-                            await addTrackAndStart(result.tracks[0]);
-                        }
+                        const result = await withTimeout(
+                            client.riffy.resolve({ query: searchQuery, requester: message.author, node: lastAttemptNode }),
+                            20000,
+                            'Track search'
+                        );
+                        return result?.tracks?.[0] || null;
                     } catch (error) {
                         lastTrackError = error;
                         console.warn(`[RIFFY] Could not search or start "${searchQuery}":`, error.message);
+                        return null;
+                    }
+                };
+                for (let i = 0; i < queries.length; i += i === 0 ? 1 : SEARCH_BATCH) {
+                    const size = i === 0 ? 1 : SEARCH_BATCH;
+                    const found = await Promise.all(queries.slice(i, i + size).map(searchOne));
+                    for (const track of found) {
+                        if (!track) continue;
+                        try {
+                            await addTrackAndStart(track);
+                        } catch (error) {
+                            lastTrackError = error;
+                            console.warn('[RIFFY] Could not start track:', error.message);
+                        }
                     }
                 }
 
