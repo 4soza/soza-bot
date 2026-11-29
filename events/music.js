@@ -12,6 +12,7 @@ const { start247Monitoring } = require('../utils/voiceStay');
 const { IDLE_VOICE_STATUS, setVoiceChannelStatus } = require('../utils/voiceChannelStatus');
 const { fetchSyncedLyrics, parseSyncedLyrics, getCurrentLineIndex } = require('../utils/lyrics');
 const { isInBotVoiceChannel, notInVoiceMessage } = require('../utils/musicVoiceGuard');
+const { buildQueuePayload, attachQueuePager } = require('../utils/queuePager');
 
 
 // Replies privately and returns true when the clicker is not in the bot's voice channel.
@@ -92,7 +93,7 @@ const advancedMessageManager = {
         const times = {
             'track': 0,              // Keep now-playing visible until an explicit stop
             'lyrics': 0,            // Manual control only
-            'queue': 45000,         // 45 seconds (quick reference)
+            'queue': 120000,        // 2 minutes (diperpanjang tiap tombol halaman dipakai)
             'control': 300000,      // 5 minutes (interactive controls)
             'success': 3000,        // 3 seconds (quick confirmations)
             'error': 3000,          // 3 seconds (errors need more time)
@@ -1303,69 +1304,31 @@ module.exports = (client) => {
                 await advancedMessageManager.cleanupGuildMessages(client, interaction.guildId, ['queue']);
 
                 const queue = player.queue;
-                const currentTrack = player.current;
+                const makeContainer = () => advancedMessageManager.createV2Container('queue');
+                const built = buildQueuePayload({ player, page: 0, makeContainer, formatTime });
 
-                const queueItems = queue.slice(0, 15).map((track, i) =>
-                    `**${i + 1}.** **${track.info.title}**\n> *🎤 ${track.info.author} • 👤 ${track.requester?.username || 'Unknown'} • ⏱️ ${formatTime(track.info.length)}*`
-                );
-
-                const queueContainer = advancedMessageManager.createV2Container('queue')
-                    .addTextDisplayComponents(
-                        textDisplay => textDisplay.setContent('**🎵 MUSIC QUEUE**')
-                    )
-                    .addSeparatorComponents(separator => separator);
-
-                if (currentTrack) {
-                    queueContainer.addSectionComponents(
-                        section => section
-                            .addTextDisplayComponents(
-                                textDisplay => textDisplay.setContent(`**🎧 Currently Playing:**\n**${currentTrack.info.title}**\n*${currentTrack.info.author} • ${formatTime(currentTrack.info.length)}*`)
-                            )
-                            .setThumbnailAccessory(
-                                thumbnail => thumbnail
-                                    .setURL(currentTrack.info.thumbnail || 'https://via.placeholder.com/300x300/DC92FF/FFFFFF?text=Music')
-                                    .setDescription('Now Playing')
-                            )
-                    ).addSeparatorComponents(separator => separator);
-                }
-
-                queueContainer.addTextDisplayComponents(
-                    textDisplay => textDisplay.setContent([
-                        '**📊 Queue Statistics:**',
-                        `• **Total Tracks:** ${queue.length}`,
-                        `• **Estimated Time:** ~${Math.round(queue.length * 3.5)} minutes`,
-                        `• **Loop Mode:** ${player.loop || 'None'}`,
-                        `• **Shuffle:** ${queue.shuffled ? 'Enabled' : 'Disabled'}`,
-                        `• **Volume:** ${player.volume}%`
-                    ].join('\n'))
-                ).addSeparatorComponents(separator => separator);
-
-                if (queueItems.length > 0) {
-                    queueContainer.addTextDisplayComponents(
-                        textDisplay => textDisplay.setContent([
-                            '**📋 Up Next:**',
-                            '',
-                            queueItems.join('\n\n'),
-                            queue.length > 15 ? `\n\n*...and ${queue.length - 15} more tracks*` : ''
-                        ].join('\n'))
-                    );
-                } else {
-                    queueContainer.addTextDisplayComponents(
-                        textDisplay => textDisplay.setContent('**📭 No tracks in queue**\n\nAdd more tracks with `/music play` or enable autoplay for continuous music.')
-                    );
-                }
-
-                const queueMessage = await channel.send({
-                    components: [queueContainer],
-                    flags: MessageFlags.IsComponentsV2
-                });
+                const queueMessage = await channel.send(built.payload);
 
                 const context = { queueSize: queue.length };
                 advancedMessageManager.addMessage(interaction.guildId, queueMessage.id, channel.id, 'queue', context);
 
+                // Tombol halaman: tiap kali dipakai, waktu hapus otomatis diperpanjang
+                if (built.pages > 1) {
+                    const guildId = interaction.guildId;
+                    attachQueuePager(queueMessage, {
+                        getPlayer: () => client.riffy.players.get(guildId) || null,
+                        makeContainer,
+                        formatTime,
+                        onActivity: () => {
+                            clearTimeout(advancedMessageManager.cleanupTimeouts.get(guildId + '_queue'));
+                            advancedMessageManager.addMessage(guildId, queueMessage.id, channel.id, 'queue', context);
+                        }
+                    });
+                }
+
                 const successContainer = advancedMessageManager.createV2Container('success')
                     .addTextDisplayComponents(
-                        textDisplay => textDisplay.setContent('**📜 QUEUE DISPLAYED**\n\nQueue information shown in channel.\n\n*Auto-deletes in 45 seconds for a clean chat.*')
+                        textDisplay => textDisplay.setContent('**📜 QUEUE DISPLAYED**\n\nQueue information shown in channel.\n\n*Auto-deletes after 2 minutes without use.*')
                     );
 
                 const successReply = await interaction.editReply({
