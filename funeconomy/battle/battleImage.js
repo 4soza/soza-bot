@@ -80,7 +80,55 @@ function fit(ctx, text, maxWidth) {
     return `${t}…`;
 }
 
+// Nama hewan boleh berisi custom emoji (<:nama:id> / <a:nama:id>): digambar sebagai gambar, bukan teks mentah.
+const EMOJI_TOKEN = /(<a?:\w{2,32}:\d{17,20}>)/;
+const NAME_EMOJI_SIZE = 10;
+const nameParts = (name) => String(name ?? '').split(EMOJI_TOKEN).filter(Boolean)
+    .map((part) => (EMOJI_TOKEN.test(part) ? { emoji: part } : { text: part }));
+
+/** Potong bagian nama supaya muat `maxWidth` (satu emoji = NAME_EMOJI_SIZE + 1 piksel). */
+function fitParts(ctx, parts, maxWidth) {
+    const out = [];
+    let used = 0;
+    for (const part of parts) {
+        if (part.emoji) {
+            if (used + NAME_EMOJI_SIZE + 1 > maxWidth) break;
+            out.push(part);
+            used += NAME_EMOJI_SIZE + 1;
+        } else {
+            const room = maxWidth - used;
+            const text = fit(ctx, part.text, room);
+            out.push({ text });
+            used += ctx.measureText(text).width;
+            if (text !== part.text) break;
+        }
+    }
+    return { parts: out, width: used };
+}
+
+function drawNameParts(ctx, images, parts, width, x, baselineY, alignRight) {
+    let cx = alignRight ? x - width : x;
+    ctx.textAlign = 'left';
+    for (const part of parts) {
+        if (part.emoji) {
+            drawEmoji(ctx, part.emoji, images.get(part.emoji), cx, baselineY - 9, NAME_EMOJI_SIZE);
+            cx += NAME_EMOJI_SIZE + 1;
+        } else {
+            ctx.fillText(part.text, cx, baselineY);
+            cx += ctx.measureText(part.text).width;
+        }
+    }
+}
+
 const nonNeg = (n) => Math.max(0, Math.ceil(Number(n) || 0));
+
+/** Ikon senjata mentah tanpa bingkai dan latar (wi_, sama dengan inventory); kalau belum ada, emoji senjata biasa. */
+function weaponRawIcon(weapon) {
+    if (!weapon) return null;
+    const WI = require('./WeaponInterface');
+    const wid = weapon.id > WI.BOSS_OFFSET ? weapon.id - WI.BOSS_OFFSET : weapon.id;
+    return require('../customEmoji').gear('wi', weapon.constructor?.name, wid) || weapon.emoji || null;
+}
 
 /** Ringkas data satu hewan untuk digambar. */
 function describe(animal) {
@@ -97,7 +145,7 @@ function describe(animal) {
         hpMax: nonNeg(s.hp[1] + s.hp[3]),
         wp: nonNeg(s.wp[0]),
         wpMax: nonNeg(s.wp[1] + s.wp[3]),
-        weaponIcon: weapon?.emoji || null,
+        weaponIcon: weaponRawIcon(weapon),
         stats: [
             { icon: emojis.get('stat_str'), text: String(sum(s.att)) },
             { icon: emojis.get('stat_mag'), text: String(sum(s.mag)) },
@@ -130,7 +178,11 @@ async function renderBattleImage(playerTeam, enemyTeam) {
     const H = TOP + rows * ROW_H - 1;
 
     const wanted = new Set();
+    const emojis = require('../customEmoji');
+    // Ikon stat juga dipakai slot kosong
+    ['stat_str', 'stat_mag', 'stat_pr', 'stat_mr'].forEach((key) => wanted.add(emojis.get(key)));
     for (const a of [...left, ...right]) {
+        nameParts(a.name).forEach((part) => { if (part.emoji) wanted.add(part.emoji); });
         wanted.add(a.icon);
         if (a.weaponIcon) wanted.add(a.weaponIcon);
         a.buffIcons.forEach((e) => wanted.add(e));
@@ -185,9 +237,9 @@ async function renderBattleImage(playerTeam, enemyTeam) {
         ctx.font = font(10, 'normal');
         ctx.fillStyle = '#ffffff';
         ctx.textBaseline = 'alphabetic';
-        const nm = fit(ctx, a.name, 120);
-        if (isLeft) { ctx.textAlign = 'right'; ctx.fillText(nm, bx + barW - 2, y0 + 36); }
-        else { ctx.textAlign = 'left'; ctx.fillText(nm, bx + 2, y0 + 36); }
+        const fitted = fitParts(ctx, nameParts(a.name), 120);
+        if (isLeft) drawNameParts(ctx, images, fitted.parts, fitted.width, bx + barW - 2, y0 + 36, true);
+        else drawNameParts(ctx, images, fitted.parts, fitted.width, bx + 2, y0 + 36, false);
 
         // stat (4 baris)
         const sy = y0 + 39;
@@ -222,8 +274,30 @@ async function renderBattleImage(playerTeam, enemyTeam) {
         ctx.restore();
     };
 
+    // Slot kosong (tim lebih sedikit dari tim lawan): kotak dan bar kosong tanpa angka, nama, atau senjata, seperti OwO.
+    const drawEmpty = (x0, y0, side) => {
+        const isLeft = side === 'player';
+        ctx.save();
+        ctx.globalAlpha = 0.35;
+        const boxX = isLeft ? x0 : W - 6 - BOX;
+        ctx.strokeStyle = LINE;
+        ctx.strokeRect(boxX + 0.5, y0 + 0.5, BOX - 1, BOX - 1);
+        const bx = isLeft ? boxX + BOX : 250;
+        const barW = isLeft ? 134 : (boxX - 250);
+        ctx.strokeRect(bx + 0.5, y0 + 0.5, barW - 1, 11);
+        ctx.strokeRect(bx + 0.5, y0 + 11.5, barW - 1, 11);
+        const statX = isLeft ? bx + 35 : bx + 90;
+        ['stat_str', 'stat_mag', 'stat_pr', 'stat_mr'].forEach((key, i) => {
+            const icon = emojis.get(key);
+            drawEmoji(ctx, icon, images.get(icon), statX, y0 + 39 + i * 7.2, 7);
+        });
+        ctx.restore();
+    };
+
     left.forEach((a, i) => drawAnimal(a, 6, TOP + i * ROW_H, 'player'));
     right.forEach((a, i) => drawAnimal(a, 0, TOP + i * ROW_H, 'enemy'));
+    for (let i = left.length; i < rows; i += 1) drawEmpty(6, TOP + i * ROW_H, 'player');
+    for (let i = right.length; i < rows; i += 1) drawEmpty(0, TOP + i * ROW_H, 'enemy');
 
     return canvas.toBuffer('image/png');
 }
