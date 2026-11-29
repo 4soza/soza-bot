@@ -91,6 +91,12 @@ module.exports = {
             `${cfg.EMOJI.TIMER} | Your next daily is in: ${formatDuration(msUntilReset(now))}`
         ].join('\n'));
 
+        // Pesan event otomatis: hanya muncul saat daily berhasil diambil (tidak saat cooldown), tanpa jeda.
+        if (message.guild) {
+            require('../eventAnnounce').announce(message.channel)
+                .catch((error) => console.error('[EVENT] announce failed:', error.message));
+        }
+
         trackFor(message, 'daily');
         // Bonus XP dari daily; level up diumumkan terpisah setelah pesan daily.
         await rewardDaily({
