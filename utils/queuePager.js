@@ -77,7 +77,7 @@ function buildQueuePayload({ player, page, makeContainer, formatTime }) {
         const button = (id, label, disabled) => new ButtonBuilder()
             .setCustomId(`${PREFIX}${id}`)
             .setLabel(label)
-            .setStyle(id === 'page' ? ButtonStyle.Secondary : ButtonStyle.Primary)
+            .setStyle(ButtonStyle.Secondary)
             .setDisabled(disabled);
         container.addActionRowComponents(new ActionRowBuilder().addComponents(
             button('first', '⏮', page === 0),
