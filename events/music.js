@@ -265,6 +265,7 @@ const sessionManager = {
 };
 
 const lyricIntervals = new Map();
+const LYRICS_LEAD_MS = 700; // lirik ditampilkan 0,7 detik lebih awal untuk menutup jeda edit pesan
 const queueDisplayTimeouts = new Map();
 
 module.exports = (client) => {
@@ -1573,7 +1574,8 @@ module.exports = (client) => {
           
                 let lastLineIndex = -1;
                 let lastProgressUpdate = -1;
-                const updateLyrics = async () => {
+                const positionTracker = { pos: null, at: 0 };
+                const updateLyricsOnce = async () => {
                     try {
                      
                         if (!lyricsStateManager.isActive(guildId)) {
@@ -1624,9 +1626,22 @@ module.exports = (client) => {
                         }
 
                         
-                        const position = Math.max(0, Number(currentPlayer.position) || 0);
+                        // currentPlayer.position hanya diperbarui Lavalink tiap ~5 detik, jadi lirik bisa telat sampai 5 detik.
+                        // Perkirakan posisi sebenarnya: posisi terakhir + waktu yang sudah berlalu sejak posisi itu berubah.
+                        const reported = Math.max(0, Number(currentPlayer.position) || 0);
+                        const now = Date.now();
+                        if (positionTracker.pos !== reported) {
+                            positionTracker.pos = reported;
+                            positionTracker.at = now;
+                        }
+                        const isMoving = currentPlayer.playing && !currentPlayer.paused;
+                        const position = Math.min(
+                            track.length || Infinity,
+                            positionTracker.pos + (isMoving ? now - positionTracker.at : 0)
+                        );
                         const currentTime = Math.floor(position / 1000);
-                        const currentLineIndex = getCurrentLineIndex(syncedLines, position);
+                        // Tampilkan baris sedikit lebih awal untuk menutup jeda edit pesan Discord
+                        const currentLineIndex = getCurrentLineIndex(syncedLines, position + LYRICS_LEAD_MS);
                         const progressUpdate = Math.floor(currentTime / 15);
                         if (currentLineIndex === lastLineIndex && progressUpdate === lastProgressUpdate) return;
                         lastLineIndex = currentLineIndex;
@@ -1691,7 +1706,19 @@ module.exports = (client) => {
                 };
 
           
-                const interval = setInterval(updateLyrics, 1000);
+                // Jangan jalankan dua update sekaligus kalau edit pesan sedang lambat
+                let lyricsBusy = false;
+                const updateLyrics = async () => {
+                    if (lyricsBusy) return;
+                    lyricsBusy = true;
+                    try {
+                        await updateLyricsOnce();
+                    } finally {
+                        lyricsBusy = false;
+                    }
+                };
+
+                const interval = setInterval(updateLyrics, 500);
                 lyricIntervals.set(guildId, interval);
                 updateLyrics(); 
 
