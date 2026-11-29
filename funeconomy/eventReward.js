@@ -82,6 +82,16 @@ async function grant(userId, kind, rng) {
 
 const KINDS = ['cash', 'lootbox', 'crate', 'gem', 'shards'];
 
+/* Kalimat bergaya OwO: [sebelum hadiah, sesudah hadiah]. Hadiah dipilih acak dari KINDS (floot langka). */
+const LINES = {
+    cash: ['A little elf slipped something under the tree for you:', 'is yours to keep!'],
+    lootbox: ['Santa left a present at your door, and inside is', 'waiting for you!'],
+    crate: ['Something heavy was hiding behind the Christmas tree: you got', 'to open!'],
+    gem: ['A star on top of the tree is shining for you:', 'is waiting at your place!'],
+    shards: ['Snow fell and sparkled in your hands, turning into', 'for you!'],
+    floot: ['Santa smiles and gives you a rare gift:', 'just for you!']
+};
+
 /* Coba jatuhkan hadiah event. Return { text, count } atau null (bukan event / tidak beruntung / jatah habis). */
 async function tryDrop(userId, { now = Date.now(), rng = Math.random } = {}) {
     if (!activeEvent(now)) return null;
@@ -89,7 +99,7 @@ async function tryDrop(userId, { now = Date.now(), rng = Math.random } = {}) {
     const count = await takeSlot(userId, crateDb.dayNumber(now));
     if (!count) return null;
     const kind = rng() < FLOOT_CHANCE ? 'floot' : KINDS[Math.floor(rng() * KINDS.length)];
-    return { text: await grant(userId, kind, rng), count };
+    return { text: await grant(userId, kind, rng), count, kind };
 }
 
 /* Panggil setelah hunt / battle berhasil. Kirim satu baris pesan kalau dapat hadiah. Tidak pernah melempar error. */
@@ -97,8 +107,9 @@ async function announceDrop(message, name) {
     try {
         const drop = await tryDrop(message.author.id);
         if (!drop) return null;
+        const line = LINES[drop.kind] || LINES.shards;
         return await message.channel.send({
-            content: `🎄 **| ${name}**, you found an event item and it turned into ${drop.text}! \`[${drop.count}/${DAILY_LIMIT}]\``,
+            content: `🎄 **|** \`[${drop.count}/${DAILY_LIMIT}]\` <@${message.author.id}> ${line[0]} ${drop.text} ${line[1]}`,
             allowedMentions: { parse: [] }
         });
     } catch (error) {
