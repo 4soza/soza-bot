@@ -18,6 +18,7 @@ const { SlashCommandBuilder, PermissionFlagsBits, MessageFlags, ContainerBuilder
 const musicIcons = require('../../UI/icons/musicicons');
 const cmdIcons = require('../../UI/icons/commandicons');
 const { setUserAutoplay } = require('../../utils/userAutoplay');
+const { buildQueuePayload, attachQueuePager } = require('../../utils/queuePager');
 const { setRiffyAutoplayEnabled } = require('../../utils/riffyAutoplay');
 const { playlistCollection } = require('../../mongodb');
 const { getSpotifyTrackQueries, parseSpotifyUrl } = require('../../utils/spotifyTracks');
@@ -830,30 +831,34 @@ module.exports = {
                         return;
                     }
                     
-                  
-                    const formattedQueue = queue.slice(0, 15).map((track, i) => 
-                        `**${i + 1}.** ${track.info.title}\n> *Requested by ${track.requester?.username || 'Unknown'}*`
-                    ).join('\n\n');
-                    
-                    const queueContainer = new ContainerBuilder()
-                        .setAccentColor(0xdc92ff)
-                        .addTextDisplayComponents(
-                            textDisplay => textDisplay.setContent('**🎶 MUSIC QUEUE**')
-                        )
-                        .addSeparatorComponents(separator => separator)
-                        .addTextDisplayComponents(
-                            textDisplay => textDisplay.setContent(`**Queue Information:**\n• Total Tracks: **${queue.length}**\n• Estimated Duration: **~${Math.round(queue.length * 3.5)} minutes**\n• Loop Mode: **${player.loop || 'None'}**\n• Shuffle: ${player.queue.shuffled ? '✅ On' : '❌ Off'}`)
-                        )
-                        .addSeparatorComponents(separator => separator)
-                        .addTextDisplayComponents(
-                            textDisplay => textDisplay.setContent(`**📋 Up Next:**\n\n${formattedQueue}${queue.length > 15 ? `\n\n*...and ${queue.length - 15} more tracks*` : ''}`)
-                        );
-                    
-                    const reply = await interaction.editReply({ 
-                        components: [queueContainer], 
-                        flags: MessageFlags.IsComponentsV2 
-                    });
-                    setTimeout(() => reply.delete().catch(() => {}), 15000);
+                    const formatQueueTime = (ms) => {
+                        const total = Math.floor((Number(ms) || 0) / 1000);
+                        const h = Math.floor(total / 3600);
+                        const m = Math.floor((total % 3600) / 60);
+                        const sec = String(total % 60).padStart(2, '0');
+                        return h ? `${h}:${String(m).padStart(2, '0')}:${sec}` : `${m}:${sec}`;
+                    };
+                    const makeQueueContainer = () => new ContainerBuilder().setAccentColor(0xdc92ff);
+                    const built = buildQueuePayload({ player, page: 0, makeContainer: makeQueueContainer, formatTime: formatQueueTime });
+
+                    const reply = await interaction.editReply(built.payload);
+                    let deleteTimer = setTimeout(() => reply.delete().catch(() => {}), 15000);
+
+                    // Lebih dari satu halaman: pasang tombol halaman dan perpanjang waktu hapus tiap dipakai
+                    if (built.pages > 1) {
+                        clearTimeout(deleteTimer);
+                        const scheduleDelete = () => {
+                            clearTimeout(deleteTimer);
+                            deleteTimer = setTimeout(() => reply.delete().catch(() => {}), 120000);
+                        };
+                        scheduleDelete();
+                        attachQueuePager(reply, {
+                            getPlayer: () => client.riffy.players.get(interaction.guildId) || null,
+                            makeContainer: makeQueueContainer,
+                            formatTime: formatQueueTime,
+                            onActivity: scheduleDelete
+                        });
+                    }
                     break;
                 }
 
