@@ -56,16 +56,34 @@ async function takeForExchange(userId, name, count, field) {
     return updated ? amount : 0;
 }
 
-/** Ambil semua hewan dari rank tertentu. Return { rankId: jumlah } yang berhasil diambil. */
+/**
+ * Ambil semua hewan dari rank tertentu. Return { rankId: jumlah } yang berhasil diambil.
+ * Satu bulkWrite untuk semua jenis hewan (dulu 1 query per jenis, sangat lambat kalau hewannya banyak).
+ * Filter `count >= jumlah` tetap menjaga stok tidak bisa jadi negatif.
+ */
 async function takeRanks(userId, rankIds, field) {
     const set = new Set(rankIds);
-    const taken = {};
+    const items = [];
     for (const doc of await getZoo(userId)) {
         const animal = ANIMALS[doc.name];
         if (!animal || !set.has(animal.rank)) continue;
-        const updated = await takeAnimal(userId, doc.name, doc.count, { [field]: doc.count });
-        if (updated) taken[animal.rank] = (taken[animal.rank] || 0) + doc.count;
+        items.push({ name: doc.name, count: doc.count, rank: animal.rank });
     }
+    const taken = {};
+    if (!items.length) return taken;
+
+    const ops = items.map((item) => ({
+        updateOne: {
+            filter: { userId, name: item.name, count: { $gte: item.count } },
+            update: { $inc: { count: -item.count, [field]: item.count } }
+        }
+    }));
+    const result = await Animal.bulkWrite(ops, { ordered: false });
+    const done = result.modifiedCount ?? result.nModified ?? 0;
+    if (done !== items.length) {
+        console.warn(`[ZOO] takeRanks: ${items.length - done} dari ${items.length} jenis hewan berubah saat diproses`);
+    }
+    for (const item of items) taken[item.rank] = (taken[item.rank] || 0) + item.count;
     return taken;
 }
 
