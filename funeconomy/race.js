@@ -19,7 +19,7 @@ const Registration = require('../models/funeconomy/registration');
 const { ensureRegistered } = require('./register');
 const {
     MIN_PLAYERS, MAX_PLAYERS, LOBBY_MS, COUNTDOWN_MS, MIN_PRIZE, MAX_WINNERS, PLACE_EMOJI,
-    parsePrize, splitPrize, simulate
+    parsePrize, splitPrize, simulate, simulateRace, animalFor, TRACK
 } = require('./raceMath');
 const {
     fmt, displayName, send, sendTemporaryError, errorLine, acquireGambleLock, releaseGambleLock, onCooldown, sleep
@@ -32,6 +32,23 @@ const NOMENTION = { parse: [] };
 const timers = new Map(); // raceId -> timeout (waktu mulai / kadaluarsa)
 const animating = new Set(); // raceId yang animasinya sedang berjalan di proses ini
 
+// Teks dan emoji tiap jenis game.
+const MODES = {
+    ice: {
+        icon: '🧊', command: 'ice', joinLabel: 'Join Ice', joinEmoji: '⛄',
+        sponsoring: 'is sponsoring Thin Ice!', expiredTitle: "'s Thin Ice expired.", cancelTitle: "'s Thin Ice was cancelled.", full: 'The ice is full!',
+        enough: 'The ice cracks', empty: '*No one is on the ice yet. Press **Join Ice** to step on!*',
+        done: 'The ice has settled!'
+    },
+    race: {
+        icon: '🏁', command: 'race', joinLabel: 'Join Race', joinEmoji: '🏇',
+        sponsoring: 'is sponsoring a race!', expiredTitle: "'s race expired.", cancelTitle: "'s race was cancelled.", full: 'The track is full!',
+        enough: 'The race starts', empty: '*No racers yet. Press **Join Race** to enter!*',
+        done: 'The race is over!'
+    }
+};
+const modeOf = (race) => MODES[race.mode] || MODES.ice;
+
 const unix = (date) => Math.floor(new Date(date).getTime() / 1000);
 const text = (content) => new TextDisplayBuilder().setContent(content);
 const divider = () => new SeparatorBuilder().setDivider(true).setSpacing(SeparatorSpacingSize.Small);
@@ -43,21 +60,23 @@ const options = (container) => ({ components: [container], allowedMentions: NOME
 function lobbyContainer(race, { expired = false } = {}) {
     const count = race.players.length;
     const full = count >= MAX_PLAYERS;
+    const mode = modeOf(race);
     let status;
-    if (expired) status = `-# Expired: only ${count}/${MIN_PLAYERS} players joined. The prize was returned to the sponsor.`;
-    else if (full) status = '-# The ice is full! Starting now...';
-    else if (race.startAt) status = `-# Enough players! The ice cracks <t:${unix(race.startAt)}:R>.`;
+    if (expired && race.cancelled) status = '-# Cancelled by the sponsor. The prize was returned.';
+    else if (expired) status = `-# Expired: only ${count}/${MIN_PLAYERS} players joined. The prize was returned to the sponsor.`;
+    else if (full) status = `-# ${mode.full} Starting now...`;
+    else if (race.startAt) status = `-# Enough players! ${mode.enough} <t:${unix(race.startAt)}:R>.`;
     else status = `-# Needs **${MIN_PLAYERS}** players to start. Expires <t:${unix(race.expiresAt)}:R>.`;
 
     const racers = count
         ? race.players.map((id) => `<@${id}>`).join(' ')
-        : '*No one is on the ice yet. Press **Join Ice** to step on!*';
+        : mode.empty;
 
     const container = new ContainerBuilder()
         .setAccentColor(expired ? expiry.EXPIRED_COLOR : 0x7ab8f5)
         .addTextDisplayComponents(text(expired
-            ? `### 🧊 **<@${race.hostId}>'s Thin Ice expired.**`
-            : `### 🧊 **<@${race.hostId}> is sponsoring Thin Ice!**`))
+            ? `### ${mode.icon} **<@${race.hostId}>${race.cancelled ? mode.cancelTitle : mode.expiredTitle}**`
+            : `### ${mode.icon} **<@${race.hostId}> ${mode.sponsoring}**`))
         .addTextDisplayComponents(text([
             `-# **Prize:** \`${fmt(race.prize)}\`  **Winners:** \`${race.top}\`  **Players:** \`${count}/${MAX_PLAYERS}\``,
             `-# ${prizeLine(race)}`
@@ -69,12 +88,37 @@ function lobbyContainer(race, { expired = false } = {}) {
     container.addActionRowComponents(new ActionRowBuilder().addComponents(
         new ButtonBuilder()
             .setCustomId(`${BUTTON_PREFIX}:join:${race._id}`)
-            .setLabel('Join Ice')
-            .setEmoji('⛄')
+            .setLabel(mode.joinLabel)
+            .setEmoji(mode.joinEmoji)
             .setStyle(ButtonStyle.Success)
-            .setDisabled(expired || full)
+            .setDisabled(expired || full),
+        // Start (biru) dan Cancel (merah) hanya bisa dipakai sponsor; mulai otomatis tetap berlaku.
+        new ButtonBuilder()
+            .setCustomId(`${BUTTON_PREFIX}:start:${race._id}`)
+            .setLabel('Start')
+            .setStyle(ButtonStyle.Primary)
+            .setDisabled(expired),
+        new ButtonBuilder()
+            .setCustomId(`${BUTTON_PREFIX}:cancel:${race._id}`)
+            .setLabel('Cancel')
+            .setStyle(ButtonStyle.Danger)
+            .setDisabled(expired)
     ));
     return container;
+}
+
+/** Frame balapan: satu garis per pelari (┈┈🐎┈┈🏁), semua garis sama panjang. */
+function raceContainer(race, positions) {
+    const lanes = race.players.map((id, i) => {
+        const pos = Math.min(TRACK, Math.max(0, positions[i] ?? 0));
+        return `${'┈'.repeat(pos)}${animalFor(race._id, i)}${'┈'.repeat(TRACK - pos)}🏁 <@${id}>`;
+    }).join('\n');
+    return new ContainerBuilder()
+        .setAccentColor(0xf5a623)
+        .addTextDisplayComponents(text("### 🏇 **And they're off!**"))
+        .addTextDisplayComponents(text(`-# **Prize:** \`${fmt(race.prize)}\`  **Winners:** \`${race.top}\`  **Racers:** \`${race.players.length}\``))
+        .addSeparatorComponents(divider())
+        .addTextDisplayComponents(text(lanes));
 }
 
 /** Frame animasi: siapa masih di atas es, siapa yang sudah jatuh, dan siapa yang baru jatuh di putaran ini. */
@@ -107,7 +151,7 @@ function finalContainer(race, { expired = false } = {}) {
     });
     return new ContainerBuilder()
         .setAccentColor(expired ? expiry.EXPIRED_COLOR : 0x00ff00)
-        .addTextDisplayComponents(text('### 🏆 **The ice has settled!**'))
+        .addTextDisplayComponents(text(`### 🏆 **${modeOf(race).done}**`))
         .addTextDisplayComponents(text(`-# **Prize:** \`${fmt(race.prize)}\`  **Sponsor:** <@${race.hostId}>  **Players:** \`${race.players.length}\``))
         .addSeparatorComponents(divider())
         .addTextDisplayComponents(text(lines.join('\n')));
@@ -219,7 +263,7 @@ async function finishExpired(client, race) {
 async function beginRace(client, race) {
     clearTimer(race._id);
     for (let attempt = 0; attempt < 3; attempt += 1) {
-        const sim = simulate(race.players);
+        const sim = race.mode === 'race' ? simulateRace(race.players, race.top) : simulate(race.players);
         const payouts = splitPrize(race.prize, race.top);
         const results = sim.order.slice(0, race.top).map((userId, i) => ({ userId, place: i + 1, payout: payouts[i] }));
         // Syarat players sama persis: kalau ada yang baru join saat dihitung, ulangi dengan daftar terbaru.
@@ -252,7 +296,7 @@ async function runRace(client, race, frames) {
         const edit = (container) => message?.edit(options(container)).catch(() => {});
 
         for (let round = 0; round < frames.length; round += 1) {
-            await edit(iceContainer(race, frames[round], round));
+            await edit(race.mode === 'race' ? raceContainer(race, frames[round]) : iceContainer(race, frames[round], round));
             await sleep(FRAME_MS);
         }
         await edit(finalContainer(race));
@@ -300,7 +344,7 @@ const ephemeral = (interaction, content) => interaction.reply({ content, flags: 
 
 async function handleButton(interaction) {
     const [, action, raceId] = interaction.customId.split(':');
-    if (action !== 'join' || !raceId) return;
+    if (!['join', 'start', 'cancel'].includes(action) || !raceId) return;
 
     let race = null;
     try {
@@ -311,6 +355,7 @@ async function handleButton(interaction) {
     if (!race || race.status !== 'lobby') return ephemeral(interaction, 'This game is no longer open.');
 
     const userId = interaction.user.id;
+    if (action !== 'join') return handleHostButton(interaction, race, action);
     if (userId === race.hostId) return ephemeral(interaction, "You're sponsoring this game, so you can't play in it!");
     if (race.players.includes(userId)) return ephemeral(interaction, "You've already joined this game!");
     if (!(await Registration.isRegistered(userId))) {
@@ -348,15 +393,41 @@ async function handleButton(interaction) {
     }
 }
 
+/** Tombol Start / Cancel: hanya sponsor. */
+async function handleHostButton(interaction, race, action) {
+    if (interaction.user.id !== race.hostId) {
+        return ephemeral(interaction, `Only the sponsor can ${action} this game!`);
+    }
+
+    if (action === 'start') {
+        if (race.players.length < MIN_PLAYERS) {
+            return ephemeral(interaction, `You need at least ${MIN_PLAYERS} players to start!`);
+        }
+        await interaction.deferUpdate();
+        return beginRace(interaction.client, race);
+    }
+
+    // Cancel: hadiah dikembalikan ke sponsor, pesan jadi abu-abu.
+    const cancelled = await Race.findOneAndUpdate(
+        { _id: race._id, status: 'lobby' },
+        { $set: { status: 'expired', cancelled: true } },
+        { new: true }
+    ).lean();
+    if (!cancelled) return ephemeral(interaction, 'This game is no longer open.');
+    clearTimer(race._id);
+    await interaction.deferUpdate();
+    return finishExpired(interaction.client, cancelled);
+}
+
 /* ---------- command ---------- */
 
-async function startCommand(message, args, client) {
+async function startCommand(message, args, client, mode = 'ice') {
     if (!message.guild) return send(message, errorLine(displayName(message), 'this game can only be started in a server!'));
     if (!(await ensureRegistered(message, client))) return;
 
     const hostId = message.author.id;
     const name = displayName(message);
-    const usage = errorLine(name, `use \`${cfg.PREFIX}ice <prize> [winners 1-${MAX_WINNERS}]\`, for example \`${cfg.PREFIX}ice 1b 3\`.`);
+    const usage = errorLine(name, `use \`${cfg.PREFIX}${MODES[mode].command} <prize> [winners 1-${MAX_WINNERS}]\`, for example \`${cfg.PREFIX}${MODES[mode].command} 1b 3\`.`);
 
     // Boleh "1b 3" atau "1b (3)".
     const tokens = args.join(' ').replace(/[()]/g, ' ').trim().split(/\s+/).filter(Boolean);
@@ -377,11 +448,11 @@ async function startCommand(message, args, client) {
     let race = null;
     try {
         if (await Race.exists({ hostId, status: { $in: ['pending', 'lobby', 'racing'] } })) {
-            return send(message, errorLine(name, 'you already have a Thin Ice game going on!'));
+            return send(message, errorLine(name, 'you already have a game going on!'));
         }
 
         race = (await Race.create({
-            hostId, guildId: message.guild.id, prize, top, status: 'pending', expiresAt: new Date(Date.now() + LOBBY_MS)
+            hostId, mode, guildId: message.guild.id, prize, top, status: 'pending', expiresAt: new Date(Date.now() + LOBBY_MS)
         })).toObject();
 
         if (!(await Economy.deductRacePrize(hostId, race._id, prize))) {

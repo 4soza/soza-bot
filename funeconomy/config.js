@@ -49,6 +49,7 @@ module.exports = {
         bj: 15000,
         mines: 15000,
         snail: 15000,
+        race: 15000,
         hl: 15000,
         rl: 15000,
         lottery: 15000,

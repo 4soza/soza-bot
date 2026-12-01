@@ -9,6 +9,9 @@ const MAX_WINNERS = 3;
 const PLACE_EMOJI = ['🥇', '🥈', '🥉'];
 
 // Pembagian hadiah (persen) menurut jumlah pemenang.
+const TRACK = 12; // panjang lintasan balapan (petak)
+const ANIMALS = ['🐎', '🐇', '🐢', '🦆', '🐕', '🐈', '🐖', '🦊', '🐑', '🦘', '🐿️', '🦌'];
+
 const SPLITS = { 1: [100], 2: [60, 40], 3: [50, 30, 20] };
 
 const SUFFIX = { k: 1e3, m: 1e6, b: 1e9 };
@@ -62,7 +65,49 @@ function simulate(players) {
     return { frames, order: [...alive, ...eliminated.reverse()] };
 }
 
+const animalFor = (raceId, index) => {
+    const seed = parseInt(String(raceId).slice(-6), 16) || 0;
+    return ANIMALS[(seed + index * 5) % ANIMALS.length];
+};
+
+/**
+ * Simulasikan balapan (srace): tiap putaran tiap pelari maju 0-3 petak (acak, semua sama peluangnya) sampai ada
+ * `winners` pelari yang finis. Return { frames, order }: frames = posisi semua pelari tiap putaran, order = userId urut juara.
+ */
+function simulateRace(players, winners) {
+    const pos = players.map(() => 0);
+    const finishTick = players.map(() => null);
+    const overshoot = players.map(() => 0);
+    const tie = players.map(() => crypto.randomInt(1_000_000));
+    const frames = [pos.map(() => 0)];
+    let tick = 0;
+    let finished = 0;
+    while (finished < winners && tick < 100) {
+        tick += 1;
+        for (let i = 0; i < players.length; i += 1) {
+            if (finishTick[i] !== null) continue;
+            pos[i] += crypto.randomInt(0, 4);
+            if (pos[i] >= TRACK) {
+                overshoot[i] = pos[i] - TRACK;
+                pos[i] = TRACK;
+                finishTick[i] = tick;
+                finished += 1;
+            }
+        }
+        frames.push([...pos]);
+    }
+    const idx = players.map((_, i) => i).sort((a, b) => {
+        const fa = finishTick[a];
+        const fb = finishTick[b];
+        if (fa !== null && fb !== null) return fa - fb || overshoot[b] - overshoot[a] || tie[a] - tie[b];
+        if (fa !== null) return -1;
+        if (fb !== null) return 1;
+        return pos[b] - pos[a] || tie[a] - tie[b];
+    });
+    return { frames, order: idx.map((i) => players[i]) };
+}
+
 module.exports = {
-    MIN_PLAYERS, MAX_PLAYERS, LOBBY_MS, COUNTDOWN_MS, MIN_PRIZE, MAX_WINNERS, PLACE_EMOJI,
-    parsePrize, splitPrize, simulate
+    MIN_PLAYERS, MAX_PLAYERS, LOBBY_MS, COUNTDOWN_MS, MIN_PRIZE, MAX_WINNERS, PLACE_EMOJI, TRACK,
+    parsePrize, splitPrize, simulate, simulateRace, animalFor
 };
