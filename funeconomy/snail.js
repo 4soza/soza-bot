@@ -47,7 +47,8 @@ function boardCells(game) {
 function boardText(game) {
     const cells = boardCells(game);
     const rows = [];
-    for (let i = 0; i < cells.length; i += CELLS_PER_ROW) rows.push(cells.slice(i, i + CELLS_PER_ROW).join(''));
+    // Awalan "# " (judul besar) membuat emoji papan tampil lebih besar, seperti OwO.
+    for (let i = 0; i < cells.length; i += CELLS_PER_ROW) rows.push(`# ${cells.slice(i, i + CELLS_PER_ROW).join('')}`);
     return rows.join('\n');
 }
 
@@ -77,8 +78,8 @@ function render(game, userId, { resumed = false, expired = false } = {}) {
         : `\`${fmt(nextPayout)}\` \`(${formatMultiplier(multiplierFor(game.steps, plants + 1))})\``;
     const nextLine = `**Next:** ${nextValue}`;
     const summary = [
-        `-# **Bet:** \`${fmt(game.bet)}\`　 **Steps:** \`${game.steps}\`　 **Failure Chance:** \`${failText}\``,
-        game.status === 'eaten' ? `-# ~~${currentLine}~~　 ~~${nextLine}~~` : `-# ${currentLine}　 ${ended ? `~~${nextLine}~~` : nextLine}`
+        `-# **Bet:** \`${fmt(game.bet)}\`  **Steps:** \`${game.steps}\`  **Failure Chance:** \`${failText}\``,
+        game.status === 'eaten' ? `-# ~~${currentLine}~~  ~~${nextLine}~~` : `-# ${currentLine}  ${ended ? `~~${nextLine}~~` : nextLine}`
     ].join('\n');
 
     // Merah saat kalah, hijau setelah ada tanam yang berhasil/cash out, biru di awal, abu-abu saat kadaluarsa.

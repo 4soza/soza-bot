@@ -54,7 +54,7 @@ function render(game, userId, { resumed = false, expired = false } = {}) {
         : `\`${fmt(nextPayout)}\` \`(${formatMultiplier(nextPayout / game.bet)})\``;
     const nextLine = `**Next:** ${nextValue}`;
     const summary = [
-        `-# **Bet:** \`${fmt(game.bet)}\`　 **Mines:** \`${game.mineCount}\``,
+        `-# **Bet:** \`${fmt(game.bet)}\`  **Mines:** \`${game.mineCount}\``,
         game.status === 'lost' ? `-# ~~${currentLine}~~` : `-# ${currentLine}`,
         ended ? `-# ~~${nextLine}~~` : `-# ${nextLine}`
     ].join('\n');
