@@ -8,7 +8,7 @@ const CELLS_PER_ROW = 5;
 const RTP_NUMERATOR = Math.round(cfg.SNAIL_RTP * 100);
 // Hewan pemangsa siput. Dipilih acak saat siput dimakan.
 const PREDATORS = [
-    { key: 'chicken', emoji: '🐔', label: 'a chicken' },
+    { key: 'rooster', emoji: '🐓', label: 'a rooster' },
     { key: 'eagle', emoji: '🦅', label: 'an eagle' },
     { key: 'wolf', emoji: '🐺', label: 'a wolf' }
 ];

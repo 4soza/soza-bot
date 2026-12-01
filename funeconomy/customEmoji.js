@@ -30,6 +30,11 @@ const DEFS = {
     fring: { animated: true, fallback: '🟡💍' },
     shard: { fallback: '🧩' },
     essence: { animated: true, fallback: '✨' },
+    // Snail Garden: gambar dibalik (hadap kanan). Siput hadap kanan di baris genap, hewan pemangsa hadap kanan di baris ganjil.
+    snail_r: { fallback: '🐌' },
+    rooster_r: { fallback: '🐓' },
+    wolf_r: { fallback: '🐺' },
+    eagle_r: { fallback: '🦅' },
     unknown: { fallback: '❓' }, // tanda tanya hitam untuk hewan yang belum didapat di zoo
     // lootbox: lb1 diam, lb2 bergerak, lb3 terbuka. crate senjata: cr1 diam, cr2 bergerak, cr3 terbuka.
     lb1: { fallback: '📦' },

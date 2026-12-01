@@ -3,6 +3,7 @@ const {
     ActionRowBuilder, ButtonBuilder, ButtonStyle, MessageFlags
 } = require('discord.js');
 const cfg = require('./config');
+const customEmoji = require('./customEmoji');
 const cooldown = require('./cooldown');
 const expiry = require('./gameExpiry');
 const Snail = require('../models/funeconomy/snail');
@@ -23,22 +24,32 @@ const TERMINAL_STATES = new Set(['eaten', 'cashed_out']);
 
 const formatMultiplier = (value) => (value === 0 ? '0x' : `${value.toFixed(2)}x`);
 
-/** Isi papan: bunga yang sudah ditanam, siput, lalu petak hijau. Kalau kalah: 💥 di petak itu, 🐔 di sebelahnya, sisanya merah. */
+/** Gambar hadap kanan (emoji kustom yang dibalik), fallback ke Unicode kalau belum ada. */
+const facingRight = (key, fallback) => customEmoji.get(key) || fallback;
+const rowOf = (index) => Math.floor(index / CELLS_PER_ROW);
+
+/**
+ * Isi papan: bunga yang sudah ditanam, siput, lalu petak hijau. Kalau kalah: 💥 di petak itu, hewan pemangsa di sebelahnya, sisanya merah.
+ * Arah jalan seperti OwO: baris 1 kiri ke kanan, baris 2 kanan ke kiri, dst. (lihat boardText).
+ * Siput di baris genap (jalan ke kanan) pakai gambar hadap kanan, di baris ganjil pakai 🐌 asli.
+ * Pemangsa di baris ganjil (ada di kiri 💥) pakai gambar hadap kanan, di baris genap pakai emoji asli.
+ */
 function boardCells(game) {
     const cells = [];
     const planted = game.flowers.length;
     if (game.status === 'eaten') {
+        const predator = predatorOf(game.predator);
         for (let i = 0; i < game.steps; i += 1) {
             if (i < planted) cells.push(game.flowers[i]);
             else if (i === planted) cells.push('💥');
-            else if (i === planted + 1) cells.push(predatorOf(game.predator).emoji);
+            else if (i === planted + 1) cells.push(rowOf(i) % 2 === 1 ? facingRight(`${predator.key}_r`, predator.emoji) : predator.emoji);
             else cells.push('🟥');
         }
         return cells;
     }
     for (let i = 0; i < game.steps; i += 1) {
         if (i < planted) cells.push(game.flowers[i]);
-        else if (i === planted) cells.push('🐌');
+        else if (i === planted) cells.push(rowOf(i) % 2 === 0 ? facingRight('snail_r', '🐌') : '🐌');
         else cells.push('🟩');
     }
     return cells;
@@ -48,7 +59,11 @@ function boardText(game) {
     const cells = boardCells(game);
     const rows = [];
     // Awalan "# " (judul besar) membuat emoji papan tampil lebih besar, seperti OwO.
-    for (let i = 0; i < cells.length; i += CELLS_PER_ROW) rows.push(`# ${cells.slice(i, i + CELLS_PER_ROW).join('')}`);
+    for (let i = 0; i < cells.length; i += CELLS_PER_ROW) {
+        const row = cells.slice(i, i + CELLS_PER_ROW);
+        if (rowOf(i) % 2 === 1) row.reverse(); // baris ganjil jalan dari kanan ke kiri
+        rows.push(`# ${row.join('')}`);
+    }
     return rows.join('\n');
 }
 
