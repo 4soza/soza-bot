@@ -104,6 +104,33 @@ async function deductMinesBet(userId, gameId, amount) {
     return existing?.lastMinesBetId === marker;
 }
 
+/** Deduct a Snail Garden bet exactly once, including when the game is resumed after a restart. */
+async function deductSnailBet(userId, gameId, amount) {
+    if (isOwner(userId)) return true;
+    await ensureAccount(userId);
+    const marker = String(gameId);
+    const updated = await FunEconomy.findOneAndUpdate(
+        { userId, cash: { $gte: amount }, lastSnailBetId: { $ne: marker } },
+        { $inc: { cash: -amount }, $set: { lastSnailBetId: marker } },
+        { new: true }
+    ).select('_id').lean();
+    if (updated) return true;
+
+    const existing = await FunEconomy.findOne({ userId }).select('lastSnailBetId').lean();
+    return existing?.lastSnailBetId === marker;
+}
+
+/** Credit a Snail Garden cash-out exactly once if processing is resumed after a restart. */
+async function addSnailPayout(userId, gameId, amount) {
+    if (isOwner(userId)) return ownerSnapshot(userId);
+    await ensureAccount(userId);
+    return FunEconomy.findOneAndUpdate(
+        { userId, lastSnailPayoutId: { $ne: String(gameId) } },
+        { $inc: { cash: amount }, $set: { lastSnailPayoutId: String(gameId) } },
+        { new: true }
+    ).lean();
+}
+
 /** Tambah saldo (membuat akun kalau belum ada). */
 async function add(userId, amount) {
     for (let attempt = 0; attempt < 2; attempt++) {
@@ -214,6 +241,6 @@ async function top(limit = 10) {
 
 module.exports = {
     getCash, getBetBalance, deductBet, addGamePayout, resetCash, isOwner, settleBet, deduct, deductMinesBet, add, addLotteryPayout, addBlackjackPayout, addMinesPayout,
-    deductHighLowBet, addHighLowPayout,
+    deductHighLowBet, addHighLowPayout, deductSnailBet, addSnailPayout,
     claimDaily, getLastDailyDay, top, ensureAccount
 };
