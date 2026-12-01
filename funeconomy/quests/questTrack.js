@@ -70,7 +70,7 @@ async function trackFor(message, key, options = {}) {
 }
 
 // Game taruhan: cooldown dimulai hanya setelah taruhan diterima, jadi itu saat yang tepat menghitung "gamble".
-const GAMBLE_GAMES = new Set(['slots', 'cf', 'bj', 'mines', 'hl', 'rl']);
+const GAMBLE_GAMES = new Set(['slots', 'cf', 'bj', 'mines', 'snail', 'hl', 'rl']);
 cooldown.onStart((game, userId) => {
     if (GAMBLE_GAMES.has(game)) db.track(userId, 'gamble');
 });
