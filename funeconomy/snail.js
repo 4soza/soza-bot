@@ -61,7 +61,11 @@ function boardText(game) {
     // Awalan "# " (judul besar) membuat emoji papan tampil lebih besar, seperti OwO.
     for (let i = 0; i < cells.length; i += CELLS_PER_ROW) {
         const row = cells.slice(i, i + CELLS_PER_ROW);
-        if (rowOf(i) % 2 === 1) row.reverse(); // baris ganjil jalan dari kanan ke kiri
+        if (rowOf(i) % 2 === 1) {
+            row.reverse(); // baris ganjil jalan dari kanan ke kiri
+            // baris yang tidak penuh diratakan ke kanan (petak kosong transparan di kiri), seperti OwO
+            while (row.length < CELLS_PER_ROW) row.unshift(cfg.EMOJI?.BLANK || '▫️');
+        }
         rows.push(`# ${row.join('')}`);
     }
     return rows.join('\n');
