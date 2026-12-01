@@ -7,6 +7,8 @@ const raceSchema = new mongoose.Schema({
     guildId: { type: String, default: null },
     channelId: { type: String, default: null },
     messageId: { type: String, default: null },
+    // Jenis game: 'ice' (Thin Ice, sice) atau 'race' (balapan, srace).
+    mode: { type: String, enum: ['ice', 'race'], default: 'ice' },
     prize: { type: Number, required: true, min: 1 },
     top: { type: Number, required: true, min: 1, max: 3 },
     players: { type: [String], default: [] },
@@ -16,6 +18,8 @@ const raceSchema = new mongoose.Schema({
         default: 'pending',
         index: true
     },
+    // true kalau dibatalkan sponsor (bukan kadaluarsa).
+    cancelled: { type: Boolean, default: false },
     expiresAt: { type: Date, required: true },
     startAt: { type: Date, default: null },
     // Urutan lengkap semua pemain (juara 1 sampai terakhir), untuk ditampilkan di hasil akhir.
