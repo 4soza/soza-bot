@@ -2,6 +2,7 @@ const { BUTTON_PREFIX, handleButton } = require('../funeconomy/blackjack');
 const register = require('../funeconomy/register');
 const mines = require('../funeconomy/mines');
 const highlow = require('../funeconomy/highlow');
+const snail = require('../funeconomy/snail');
 const leaderboard = require('../funeconomy/leaderboardView');
 const battleButtons = require('../funeconomy/battle/battleButtons');
 const shopView = require('../funeconomy/shop/shopView');
@@ -24,6 +25,9 @@ module.exports = {
         }
         if (interaction.customId.startsWith(`${mines.BUTTON_PREFIX}:`)) {
             return mines.handleButton(interaction);
+        }
+        if (interaction.customId.startsWith(`${snail.BUTTON_PREFIX}:`)) {
+            return snail.handleButton(interaction);
         }
         if (interaction.customId.startsWith(`${highlow.BUTTON_PREFIX}:`)) {
             return highlow.handleButton(interaction);
