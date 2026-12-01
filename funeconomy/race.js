@@ -26,7 +26,8 @@ const {
 } = require('./utils');
 
 const BUTTON_PREFIX = 'frc';
-const FRAME_MS = 1600;
+const FRAME_MS = 1600; // Thin Ice
+const RACE_FRAME_MS = 1200; // balapan: 1,2 detik per gambar (terlalu cepat kena batas edit pesan Discord)
 const NOMENTION = { parse: [] };
 
 const timers = new Map(); // raceId -> timeout (waktu mulai / kadaluarsa)
@@ -297,7 +298,7 @@ async function runRace(client, race, frames) {
 
         for (let round = 0; round < frames.length; round += 1) {
             await edit(race.mode === 'race' ? raceContainer(race, frames[round]) : iceContainer(race, frames[round], round));
-            await sleep(FRAME_MS);
+            await sleep(race.mode === 'race' ? RACE_FRAME_MS : FRAME_MS);
         }
         await edit(finalContainer(race));
         if (paid) await Race.deleteOne({ _id: race._id, status: 'racing' });
