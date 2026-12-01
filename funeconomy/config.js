@@ -48,6 +48,7 @@ module.exports = {
         cf: 15000,
         bj: 15000,
         mines: 15000,
+        snail: 15000,
         hl: 15000,
         rl: 15000,
         lottery: 15000,
@@ -160,6 +161,9 @@ module.exports = {
 
     // Mines: payout combinatorial dengan RTP 94% (cocok dengan contoh 2.82x pada 1 ranjau/6 pilihan).
     MINES_RTP: 0.94,
+
+    // Snail Garden (ssnail / ssnailgarden): RTP 94%, peluang gagal per tanam = 2 / jumlah langkah (4-20 langkah).
+    SNAIL_RTP: 0.94,
 
     // Lottery (slottery). Satu pool global, selesai tiap pergantian hari (zona waktu di atas).
     // Peluang menang = total taruhanmu / total pool.
