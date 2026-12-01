@@ -16,7 +16,7 @@ const snailSchema = new mongoose.Schema({
         default: 'pending'
     },
     // Pemangsa yang memakan siput saat kalah (kunci dari PREDATORS di snailMath).
-    predator: { type: String, default: 'chicken' },
+    predator: { type: String, default: 'rooster' },
     payout: { type: Number, default: 0, min: 0 },
     version: { type: Number, default: 0, min: 0 }
 }, { timestamps: true });
