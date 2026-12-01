@@ -131,6 +131,44 @@ async function addSnailPayout(userId, gameId, amount) {
     ).lean();
 }
 
+/** Potong hadiah lomba dari sponsor tepat sekali (penanda per lomba mencegah dobel potong). */
+async function deductRacePrize(userId, raceId, amount) {
+    if (isOwner(userId)) return true;
+    await ensureAccount(userId);
+    const marker = String(raceId);
+    const updated = await FunEconomy.findOneAndUpdate(
+        { userId, cash: { $gte: amount }, lastRacePrizeId: { $ne: marker } },
+        { $inc: { cash: -amount }, $set: { lastRacePrizeId: marker } },
+        { new: true }
+    ).select('_id').lean();
+    if (updated) return true;
+
+    const existing = await FunEconomy.findOne({ userId }).select('lastRacePrizeId').lean();
+    return existing?.lastRacePrizeId === marker;
+}
+
+/** Kembalikan hadiah lomba ke sponsor tepat sekali, dan hanya kalau hadiahnya memang pernah dipotong. */
+async function refundRacePrize(userId, raceId, amount) {
+    if (isOwner(userId)) return ownerSnapshot(userId);
+    const marker = String(raceId);
+    return FunEconomy.findOneAndUpdate(
+        { userId, lastRacePrizeId: marker, lastRaceRefundId: { $ne: marker } },
+        { $inc: { cash: amount }, $set: { lastRaceRefundId: marker } },
+        { new: true }
+    ).lean();
+}
+
+/** Bayar hadiah juara lomba tepat sekali. */
+async function addRacePayout(userId, raceId, amount) {
+    if (isOwner(userId)) return ownerSnapshot(userId);
+    await ensureAccount(userId);
+    return FunEconomy.findOneAndUpdate(
+        { userId, lastRacePayoutId: { $ne: String(raceId) } },
+        { $inc: { cash: amount }, $set: { lastRacePayoutId: String(raceId) } },
+        { new: true }
+    ).lean();
+}
+
 /** Tambah saldo (membuat akun kalau belum ada). */
 async function add(userId, amount) {
     for (let attempt = 0; attempt < 2; attempt++) {
@@ -241,6 +279,6 @@ async function top(limit = 10) {
 
 module.exports = {
     getCash, getBetBalance, deductBet, addGamePayout, resetCash, isOwner, settleBet, deduct, deductMinesBet, add, addLotteryPayout, addBlackjackPayout, addMinesPayout,
-    deductHighLowBet, addHighLowPayout, deductSnailBet, addSnailPayout,
+    deductHighLowBet, addHighLowPayout, deductSnailBet, addSnailPayout, deductRacePrize, refundRacePrize, addRacePayout,
     claimDaily, getLastDailyDay, top, ensureAccount
 };

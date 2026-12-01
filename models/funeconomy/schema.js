@@ -21,6 +21,9 @@ const funEconomySchema = new mongoose.Schema({
     lastHighLowPayoutId: { type: String, default: null },
     lastSnailBetId: { type: String, default: null },
     lastSnailPayoutId: { type: String, default: null },
+    lastRacePrizeId: { type: String, default: null },
+    lastRaceRefundId: { type: String, default: null },
+    lastRacePayoutId: { type: String, default: null },
     // null = belum terdaftar.
     registeredAt: { type: Date, default: null },
     accountNumber: { type: Number, default: null },
