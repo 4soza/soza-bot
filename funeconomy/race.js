@@ -108,12 +108,23 @@ function lobbyContainer(race, { expired = false } = {}) {
     return container;
 }
 
-/** Frame balapan: satu garis per pelari (┈┈🐎┈┈🏁), semua garis sama panjang. */
+/** Satu garis pelari: ┈┈🐎┈┈🏁. Kalau hewan sudah sampai finish dan dia juara 1-3, medalinya muncul di samping namanya. */
+function laneLine(race, index, position, medals) {
+    const id = race.players[index];
+    const pos = Math.min(TRACK, Math.max(0, position ?? 0));
+    const medal = pos >= TRACK ? medals.get(id) : null;
+    // Nomor = urutan join (pemain yang join duluan nomor 1), dirata supaya garis tetap sejajar.
+    const width = String(race.players.length).length + 1;
+    const prefix = `\`${`${index + 1}.`.padStart(width)}\` `;
+    return `${prefix}${'┈'.repeat(pos)}${animalFor(race._id, index)}${'┈'.repeat(TRACK - pos)}🏁 <@${id}>${medal ? ` ${medal}` : ''}`;
+}
+
+const medalsOf = (race) => new Map(race.results.map((r) => [r.userId, PLACE_EMOJI[r.place - 1]]));
+
+/** Frame balapan: satu garis per pelari, semua garis sama panjang. */
 function raceContainer(race, positions) {
-    const lanes = race.players.map((id, i) => {
-        const pos = Math.min(TRACK, Math.max(0, positions[i] ?? 0));
-        return `${'┈'.repeat(pos)}${animalFor(race._id, i)}${'┈'.repeat(TRACK - pos)}🏁 <@${id}>`;
-    }).join('\n');
+    const medals = medalsOf(race);
+    const lanes = race.players.map((_, i) => laneLine(race, i, positions[i], medals)).join('\n');
     return new ContainerBuilder()
         .setAccentColor(0xf5a623)
         .addTextDisplayComponents(text("### 🏇 **And they're off!**"))
@@ -140,22 +151,35 @@ function iceContainer(race, frame, round) {
     return container.addTextDisplayComponents(text(news));
 }
 
-/** Hasil akhir: semua pemain urut juara; juara yang dapat hadiah ditandai medali. Hijau seperti game lain, abu-abu setelah kadaluarsa. */
-function finalContainer(race, { expired = false } = {}) {
+/**
+ * Hasil akhir. Balapan (kalau posisi akhir diketahui): hadiah juara di atas, lalu semua garis pelari dengan urutan
+ * yang sama seperti saat balapan, medali di samping nama juara. Selain itu: daftar semua pemain urut juara. Hijau seperti game lain, abu-abu setelah kadaluarsa.
+ */
+function finalContainer(race, { expired = false, positions = null } = {}) {
     const prizes = new Map(race.results.map((r) => [r.userId, r]));
     const ranking = race.ranking?.length ? race.ranking : race.results.map((r) => r.userId);
-    const lines = ranking.map((id, i) => {
-        const win = prizes.get(id);
-        return win
-            ? `${PLACE_EMOJI[win.place - 1]} <@${id}> won \`${fmt(win.payout)}\``
-            : `\`${i + 1}.\` <@${id}>`;
-    });
-    return new ContainerBuilder()
+    const podium = race.results.map((r) => `${PLACE_EMOJI[r.place - 1]} <@${r.userId}> won \`${fmt(r.payout)}\``).join('\n');
+    const container = new ContainerBuilder()
         .setAccentColor(expired ? expiry.EXPIRED_COLOR : 0x00ff00)
         .addTextDisplayComponents(text(`### 🏆 **${modeOf(race).done}**`))
         .addTextDisplayComponents(text(`-# **Prize:** \`${fmt(race.prize)}\`  **Sponsor:** <@${race.hostId}>  **Players:** \`${race.players.length}\``))
-        .addSeparatorComponents(divider())
-        .addTextDisplayComponents(text(lines.join('\n')));
+        .addSeparatorComponents(divider());
+
+    if (race.mode === 'race' && positions) {
+        const medals = medalsOf(race);
+        // Urutan garis sama seperti saat balapan (urutan join), tanpa nomor; juara ditandai medali.
+        const lanes = race.players.map((_, i) => laneLine(race, i, positions[i], medals)).join('\n');
+        return container
+            .addTextDisplayComponents(text(podium))
+            .addSeparatorComponents(divider())
+            .addTextDisplayComponents(text(lanes));
+    }
+
+    const lines = ranking.map((id, i) => {
+        const win = prizes.get(id);
+        return win ? `${PLACE_EMOJI[win.place - 1]} <@${id}> won \`${fmt(win.payout)}\`` : `\`${i + 1}.\` <@${id}>`;
+    });
+    return container.addTextDisplayComponents(text(lines.join('\n')));
 }
 
 /* ---------- uang ---------- */
@@ -300,9 +324,10 @@ async function runRace(client, race, frames) {
             await edit(race.mode === 'race' ? raceContainer(race, frames[round]) : iceContainer(race, frames[round], round));
             await sleep(race.mode === 'race' ? RACE_FRAME_MS : FRAME_MS);
         }
-        await edit(finalContainer(race));
+        const last = race.mode === 'race' ? frames[frames.length - 1] : null;
+        await edit(finalContainer(race, { positions: last }));
         if (paid) await Race.deleteOne({ _id: race._id, status: 'racing' });
-        expiry.scheduleFinished(client, race, (r) => options(finalContainer(r, { expired: true })));
+        expiry.scheduleFinished(client, race, (r) => options(finalContainer(r, { expired: true, positions: last })));
     } finally {
         animating.delete(key);
     }
