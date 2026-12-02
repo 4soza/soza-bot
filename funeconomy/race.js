@@ -46,14 +46,24 @@ const MODES = {
         sponsoring: 'is sponsoring a race!', expiredTitle: "'s race expired.", cancelTitle: "'s race was cancelled.", full: 'The track is full!',
         enough: 'The race starts', empty: '*No racers yet. Press **Join Race** to enter!*',
         done: 'The race is over!'
+    },
+    paid: {
+        icon: '💰', command: 'prace', joinLabel: 'Join', joinEmoji: '🏇',
+        sponsoring: 'opened a paid race!', expiredTitle: "'s paid race expired.", cancelTitle: "'s paid race was cancelled.", full: 'The track is full!',
+        enough: 'The race starts', empty: '*No racers yet.*',
+        done: 'The race is over!'
     }
 };
 const modeOf = (race) => MODES[race.mode] || MODES.ice;
+const isPaid = (race) => race.mode === 'paid';
+const isRace = (race) => race.mode === 'race' || race.mode === 'paid'; // memakai animasi balapan
+const potOf = (race) => (isPaid(race) ? race.entryFee * race.players.length : race.prize);
+const hostWord = (race) => (isPaid(race) ? 'host' : 'sponsor');
 
 const unix = (date) => Math.floor(new Date(date).getTime() / 1000);
 const text = (content) => new TextDisplayBuilder().setContent(content);
 const divider = () => new SeparatorBuilder().setDivider(true).setSpacing(SeparatorSpacingSize.Small);
-const prizeLine = (race) => splitPrize(race.prize, race.top).map((v, i) => `${PLACE_EMOJI[i]} \`${fmt(v)}\``).join('  ');
+const prizeLine = (race) => splitPrize(potOf(race), race.top).map((v, i) => `${PLACE_EMOJI[i]} \`${fmt(v)}\``).join('  ');
 const options = (container) => ({ components: [container], allowedMentions: NOMENTION });
 
 /* ---------- tampilan ---------- */
@@ -63,8 +73,10 @@ function lobbyContainer(race, { expired = false } = {}) {
     const full = count >= MAX_PLAYERS;
     const mode = modeOf(race);
     let status;
-    if (expired && race.cancelled) status = '-# Cancelled by the sponsor. The prize was returned.';
-    else if (expired) status = `-# Expired: only ${count}/${MIN_PLAYERS} players joined. The prize was returned to the sponsor.`;
+    if (expired && race.cancelled) status = isPaid(race) ? '-# Cancelled by the host. All entry fees were refunded.' : '-# Cancelled by the sponsor. The prize was returned.';
+    else if (expired) status = isPaid(race)
+        ? `-# Expired: only ${count}/${MIN_PLAYERS} players joined. All entry fees were refunded.`
+        : `-# Expired: only ${count}/${MIN_PLAYERS} players joined. The prize was returned to the sponsor.`;
     else if (full) status = `-# ${mode.full} Starting now...`;
     else if (race.startAt) status = `-# Enough players! ${mode.enough} <t:${unix(race.startAt)}:R>.`;
     else status = `-# Needs **${MIN_PLAYERS}** players to start. Expires <t:${unix(race.expiresAt)}:R>.`;
@@ -73,8 +85,9 @@ function lobbyContainer(race, { expired = false } = {}) {
     const width = String(count).length + 1;
     const racers = count
         ? race.players.map((id, i) => {
-            const icon = race.mode === 'race' ? animalFor(race._id, i) : '⛄';
-            return `\`${`${i + 1}.`.padStart(width)}\` ${icon} <@${id}>`;
+            const icon = isRace(race) ? animalFor(race._id, i) : '⛄';
+            const tag = isPaid(race) && id === race.hostId ? ' (Host)' : '';
+            return `\`${`${i + 1}.`.padStart(width)}\` ${icon} <@${id}>${tag}`;
         }).join('\n\n')
         : mode.empty;
 
@@ -84,21 +97,23 @@ function lobbyContainer(race, { expired = false } = {}) {
             ? `### ${mode.icon} **<@${race.hostId}>${race.cancelled ? mode.cancelTitle : mode.expiredTitle}**`
             : `### ${mode.icon} **<@${race.hostId}> ${mode.sponsoring}**`))
         .addTextDisplayComponents(text([
-            `-# **Prize:** \`${fmt(race.prize)}\`  **Winners:** \`${race.top}\`  **Players:** \`${count}/${MAX_PLAYERS}\``,
+            isPaid(race)
+                ? `-# **Entry:** \`${fmt(race.entryFee)}\`  **Pot:** \`${fmt(potOf(race))}\`  **Winners:** \`${race.top}\`  **Players:** \`${count}/${MAX_PLAYERS}\``
+                : `-# **Prize:** \`${fmt(race.prize)}\`  **Winners:** \`${race.top}\`  **Players:** \`${count}/${MAX_PLAYERS}\``,
             `-# ${prizeLine(race)}`
         ].join('\n')))
         .addSeparatorComponents(divider())
         .addTextDisplayComponents(text(racers))
         .addTextDisplayComponents(text(status))
         .addSeparatorComponents(divider());
-    container.addActionRowComponents(new ActionRowBuilder().addComponents(
+    const row = new ActionRowBuilder().addComponents(
         new ButtonBuilder()
             .setCustomId(`${BUTTON_PREFIX}:join:${race._id}`)
-            .setLabel(mode.joinLabel)
+            .setLabel(isPaid(race) ? `Join (${fmt(race.entryFee)})` : mode.joinLabel)
             .setEmoji(mode.joinEmoji)
             .setStyle(ButtonStyle.Success)
             .setDisabled(expired || full),
-        // Start (biru) dan Cancel (merah) hanya bisa dipakai sponsor; mulai otomatis tetap berlaku.
+        // Start (biru) dan Cancel (merah) hanya bisa dipakai sponsor/host; mulai otomatis tetap berlaku.
         new ButtonBuilder()
             .setCustomId(`${BUTTON_PREFIX}:start:${race._id}`)
             .setLabel('Start')
@@ -106,10 +121,11 @@ function lobbyContainer(race, { expired = false } = {}) {
             .setDisabled(expired),
         new ButtonBuilder()
             .setCustomId(`${BUTTON_PREFIX}:cancel:${race._id}`)
-            .setLabel('Cancel')
+            .setLabel(isPaid(race) ? 'Cancel / Leave' : 'Cancel')
             .setStyle(ButtonStyle.Danger)
             .setDisabled(expired)
-    ));
+    );
+    container.addActionRowComponents(row);
     return container;
 }
 
@@ -170,10 +186,10 @@ function finalContainer(race, { expired = false, positions = null } = {}) {
     const container = new ContainerBuilder()
         .setAccentColor(expired ? expiry.EXPIRED_COLOR : 0x00ff00)
         .addTextDisplayComponents(text(`### 🏆 **${modeOf(race).done}**`))
-        .addTextDisplayComponents(text(`-# **Prize:** \`${fmt(race.prize)}\`  **Sponsor:** <@${race.hostId}>  **Players:** \`${race.players.length}\``))
+        .addTextDisplayComponents(text(`-# **Prize:** \`${fmt(race.prize)}\`  **${isPaid(race) ? 'Host' : 'Sponsor'}:** <@${race.hostId}>  **Players:** \`${race.players.length}\``))
         .addSeparatorComponents(divider());
 
-    if (race.mode === 'race' && positions) {
+    if (isRace(race) && positions) {
         const medals = medalsOf(race);
         // Urutan garis sama seperti saat balapan (urutan join), tanpa nomor; juara ditandai medali.
         const lanes = race.players.map((_, i) => laneLine(race, i, positions[i], medals)).join(LANE_GAP);
@@ -218,6 +234,7 @@ async function creditResults(race) {
 }
 
 async function refundHost(race) {
+    if (isPaid(race)) return refundEntries(race);
     try {
         await retry(() => Economy.refundRacePrize(race.hostId, race._id, race.prize));
         return true;
@@ -225,6 +242,20 @@ async function refundHost(race) {
         console.error(`[FUNECONOMY] Could not refund race prize to ${race.hostId}:`, error);
         return false;
     }
+}
+
+/** Mode berbayar: kembalikan bayaran semua pemain (termasuk host). Return true kalau semuanya beres. */
+async function refundEntries(race) {
+    let ok = true;
+    for (const id of race.players) {
+        try {
+            await retry(() => Economy.refundRaceEntry(id, race._id, race.entryFee));
+        } catch (error) {
+            ok = false;
+            console.error(`[FUNECONOMY] Could not refund race entry to ${id}:`, error);
+        }
+    }
+    return ok;
 }
 
 /* ---------- alur lomba ---------- */
@@ -296,13 +327,14 @@ async function finishExpired(client, race) {
 async function beginRace(client, race) {
     clearTimer(race._id);
     for (let attempt = 0; attempt < 3; attempt += 1) {
-        const sim = race.mode === 'race' ? simulateRace(race.players, race.top) : simulate(race.players);
-        const payouts = splitPrize(race.prize, race.top);
+        const sim = isRace(race) ? simulateRace(race.players, race.top) : simulate(race.players);
+        const pot = isPaid(race) ? potOf(race) : race.prize;
+        const payouts = splitPrize(pot, race.top);
         const results = sim.order.slice(0, race.top).map((userId, i) => ({ userId, place: i + 1, payout: payouts[i] }));
         // Syarat players sama persis: kalau ada yang baru join saat dihitung, ulangi dengan daftar terbaru.
         const racing = await Race.findOneAndUpdate(
             { _id: race._id, status: 'lobby', players: race.players },
-            { $set: { status: 'racing', results, ranking: sim.order } },
+            { $set: { status: 'racing', results, ranking: sim.order, prize: pot } },
             { new: true }
         ).lean();
         if (racing) return runRace(client, racing, sim.frames);
@@ -329,10 +361,10 @@ async function runRace(client, race, frames) {
         const edit = (container) => message?.edit(options(container)).catch(() => {});
 
         for (let round = 0; round < frames.length; round += 1) {
-            await edit(race.mode === 'race' ? raceContainer(race, frames[round]) : iceContainer(race, frames[round], round));
-            await sleep(race.mode === 'race' ? RACE_FRAME_MS : FRAME_MS);
+            await edit(isRace(race) ? raceContainer(race, frames[round]) : iceContainer(race, frames[round], round));
+            await sleep(isRace(race) ? RACE_FRAME_MS : FRAME_MS);
         }
-        const last = race.mode === 'race' ? frames[frames.length - 1] : null;
+        const last = isRace(race) ? frames[frames.length - 1] : null;
         await edit(finalContainer(race, { positions: last }));
         if (paid) await Race.deleteOne({ _id: race._id, status: 'racing' });
         expiry.scheduleFinished(client, race, (r) => options(finalContainer(r, { expired: true, positions: last })));
@@ -378,7 +410,7 @@ const ephemeral = (interaction, content) => interaction.reply({ content, flags: 
 
 async function handleButton(interaction) {
     const [, action, raceId] = interaction.customId.split(':');
-    if (!['join', 'start', 'cancel'].includes(action) || !raceId) return;
+    if (!['join', 'start', 'cancel', 'leave'].includes(action) || !raceId) return;
 
     let race = null;
     try {
@@ -389,11 +421,27 @@ async function handleButton(interaction) {
     if (!race || race.status !== 'lobby') return ephemeral(interaction, 'This game is no longer open.');
 
     const userId = interaction.user.id;
+    if (action === 'leave') return handleLeave(interaction, race);
     if (action !== 'join') return handleHostButton(interaction, race, action);
-    if (userId === race.hostId) return ephemeral(interaction, "You're sponsoring this game, so you can't play in it!");
+    if (!isPaid(race) && userId === race.hostId) return ephemeral(interaction, "You're sponsoring this game, so you can't play in it!");
     if (race.players.includes(userId)) return ephemeral(interaction, "You've already joined this game!");
     if (!(await Registration.isRegistered(userId))) {
         return ephemeral(interaction, `You haven't registered yet! Use any economy command first (like \`${cfg.PREFIX}daily\`).`);
+    }
+
+    if (isPaid(race)) {
+        if (race.players.length >= MAX_PLAYERS) return ephemeral(interaction, 'This game is full!');
+        // Satu orang hanya boleh ada di satu lomba berbayar pada satu waktu (penanda bayaran hanya satu per akun).
+        if (await Race.exists({ mode: 'paid', _id: { $ne: race._id }, players: userId, status: { $in: ACTIVE_STATUSES } })) {
+            return ephemeral(interaction, "You're already in another paid race!");
+        }
+        let paidOk = false;
+        try {
+            paidOk = await Economy.deductRaceEntry(userId, race._id, race.entryFee);
+        } catch (error) {
+            console.error('[FUNECONOMY] Race entry payment failed:', error);
+        }
+        if (!paidOk) return ephemeral(interaction, `You don't have enough ${cfg.CASH_NAME}! The entry fee is **${fmt(race.entryFee)}**.`);
     }
 
     let updated = await Race.findOneAndUpdate(
@@ -401,6 +449,11 @@ async function handleButton(interaction) {
         { $addToSet: { players: userId } },
         { new: true }
     ).lean();
+    if (!updated && isPaid(race)) {
+        // Gagal masuk (penuh / sudah dimulai): bayarannya dikembalikan lagi.
+        const fresh = await Race.findById(race._id).lean();
+        if (!fresh?.players?.includes(userId)) await retry(() => Economy.refundRaceEntry(userId, race._id, race.entryFee)).catch(() => {});
+    }
     if (!updated) {
         const fresh = await Race.findById(race._id).lean();
         if (fresh?.status === 'lobby' && fresh.players.includes(userId)) return ephemeral(interaction, "You've already joined this game!");
@@ -427,10 +480,46 @@ async function handleButton(interaction) {
     }
 }
 
+/** Tombol Leave (lomba berbayar): pemain keluar dan bayarannya dikembalikan. Host harus memakai Cancel. */
+async function handleLeave(interaction, race) {
+    const userId = interaction.user.id;
+    if (!isPaid(race)) return ephemeral(interaction, 'This game has no Leave option.');
+    if (userId === race.hostId) return ephemeral(interaction, 'You opened this race, so use **Cancel** to close it.');
+    if (!race.players.includes(userId)) return ephemeral(interaction, "You haven't joined this game!");
+
+    let updated = await Race.findOneAndUpdate(
+        { _id: race._id, status: 'lobby', players: userId },
+        { $pull: { players: userId } },
+        { new: true }
+    ).lean();
+    if (!updated) return ephemeral(interaction, 'This game is no longer open.');
+    try {
+        await retry(() => Economy.refundRaceEntry(userId, race._id, race.entryFee));
+    } catch (error) {
+        console.error(`[FUNECONOMY] Could not refund race entry to ${userId}:`, error);
+    }
+
+    // Pemain kurang dari minimal: hitung mundur dibatalkan, kembali menunggu pemain.
+    if (updated.players.length < MIN_PLAYERS && updated.startAt) {
+        const reset = await Race.findOneAndUpdate(
+            { _id: updated._id, status: 'lobby' },
+            { $set: { startAt: null, expiresAt: new Date(Math.max(new Date(updated.expiresAt).getTime(), Date.now() + 60 * 1000)) } },
+            { new: true }
+        ).lean();
+        if (reset) {
+            updated = reset;
+            schedule(interaction.client, updated);
+        }
+    }
+    await interaction.update(options(lobbyContainer(updated)));
+}
+
 /** Tombol Start / Cancel: hanya sponsor. */
 async function handleHostButton(interaction, race, action) {
+    // Lomba berbayar: tombol merah yang sama jadi "keluar" untuk pemain biasa (bayarannya dikembalikan).
+    if (action === 'cancel' && isPaid(race) && interaction.user.id !== race.hostId) return handleLeave(interaction, race);
     if (interaction.user.id !== race.hostId) {
-        return ephemeral(interaction, `Only the sponsor can ${action} this game!`);
+        return ephemeral(interaction, `Only the ${hostWord(race)} can ${action} this game!`);
     }
 
     if (action === 'start') {
@@ -455,7 +544,73 @@ async function handleHostButton(interaction, race, action) {
 
 /* ---------- command ---------- */
 
+/** Lomba berbayar: host menentukan biaya masuk; host otomatis ikut (nomor 1) dan membayar juga. */
+async function startPaid(message, args, client) {
+    if (!(await ensureRegistered(message, client))) return;
+    const hostId = message.author.id;
+    const name = displayName(message);
+    const usage = errorLine(name, `use \`${cfg.PREFIX}${MODES.paid.command} <entry fee> [winners 1-${MAX_WINNERS}]\`, for example \`${cfg.PREFIX}${MODES.paid.command} 1m 3\`.`);
+
+    const tokens = args.join(' ').replace(/[()]/g, ' ').trim().split(/\s+/).filter(Boolean);
+    if (!tokens.length || tokens.length > 2) return send(message, usage);
+    const top = tokens[1] === undefined ? 1 : Number(tokens[1]);
+    if (!Number.isInteger(top) || top < 1 || top > MAX_WINNERS) {
+        return send(message, errorLine(name, `the number of winners must be between 1 and ${MAX_WINNERS}.`));
+    }
+
+    const balance = await Economy.getBetBalance(hostId);
+    const fee = parsePrize(tokens[0], balance);
+    if (fee === null) return send(message, usage);
+    if (fee < MIN_PRIZE) return send(message, errorLine(name, `the entry fee must be at least **${fmt(MIN_PRIZE)}**!`));
+    if (fee > balance) return sendTemporaryError(message, errorLine(name, `you don't have enough ${cfg.CASH_NAME}!`));
+    if (onCooldown(message, 'race')) return;
+    if (!acquireGambleLock(hostId)) return;
+
+    let race = null;
+    try {
+        if (await Race.exists({ $or: [{ hostId }, { mode: 'paid', players: hostId }], status: { $in: ACTIVE_STATUSES } })) {
+            return sendTemporaryError(message, errorLine(name, 'you already have a race or Thin Ice game running!'));
+        }
+
+        race = (await Race.create({
+            hostId, mode: 'paid', guildId: message.guild.id, channelId: message.channel.id, prize: fee, entryFee: fee, top,
+            players: [hostId], status: 'pending', expiresAt: new Date(Date.now() + LOBBY_MS)
+        })).toObject();
+
+        if (!(await Economy.deductRaceEntry(hostId, race._id, fee))) {
+            await Race.deleteOne({ _id: race._id, status: 'pending' });
+            return sendTemporaryError(message, errorLine(name, `you don't have enough ${cfg.CASH_NAME}!`));
+        }
+
+        race = await Race.findOneAndUpdate(
+            { _id: race._id, status: 'pending' },
+            { $set: { status: 'lobby', expiresAt: new Date(Date.now() + LOBBY_MS) } },
+            { new: true }
+        ).lean();
+
+        let sent;
+        try {
+            sent = await message.channel.send({ ...options(lobbyContainer(race)), flags: MessageFlags.IsComponentsV2 });
+        } catch (error) {
+            await Race.deleteOne({ _id: race._id });
+            await refundEntries(race);
+            throw error;
+        }
+        race = await Race.findOneAndUpdate(
+            { _id: race._id },
+            { $set: { channelId: message.channel.id, messageId: sent.id } },
+            { new: true }
+        ).lean();
+
+        cooldown.start('race', hostId);
+        schedule(client, race);
+    } finally {
+        releaseGambleLock(hostId);
+    }
+}
+
 async function startGame(message, args, client, mode) {
+    if (mode === 'paid') return startPaid(message, args, client);
     if (!message.guild) return send(message, errorLine(displayName(message), 'this game can only be started in a server!'));
     if (!(await ensureRegistered(message, client))) return;
 
