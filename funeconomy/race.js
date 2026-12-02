@@ -69,8 +69,13 @@ function lobbyContainer(race, { expired = false } = {}) {
     else if (race.startAt) status = `-# Enough players! ${mode.enough} <t:${unix(race.startAt)}:R>.`;
     else status = `-# Needs **${MIN_PLAYERS}** players to start. Expires <t:${unix(race.expiresAt)}:R>.`;
 
+    // Daftar pemain bernomor urutan join (yang join pertama nomor 1) + hewannya, sama seperti garis saat balapan.
+    const width = String(count).length + 1;
     const racers = count
-        ? race.players.map((id) => `<@${id}>`).join(' ')
+        ? race.players.map((id, i) => {
+            const icon = race.mode === 'race' ? animalFor(race._id, i) : '⛄';
+            return `\`${`${i + 1}.`.padStart(width)}\` ${icon} <@${id}>`;
+        }).join('\n')
         : mode.empty;
 
     const container = new ContainerBuilder()
