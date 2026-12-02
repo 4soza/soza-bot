@@ -146,6 +146,13 @@ try {
     }
 } catch { /* tanpa folder assets */ }
 
+// Hewan balapan (srace / sprace): race_<hewan>, emoji Unicode sebagai cadangan.
+// `_run` = GIF yang dipakai saat balapan berjalan (kaki bergerak); yang diam dipakai di lobby dan hasil akhir.
+for (const animal of require('./raceMath').ANIMALS) {
+    DEFS[`race_${animal.key}`] = { fallback: animal.emoji };
+    DEFS[`race_${animal.key}_run`] = { animated: true, fallback: '' };
+}
+
 const live = new Map(); // key -> '<:nama:id>'
 
 const get = (key) => live.get(key) ?? DEFS[key]?.fallback ?? '';

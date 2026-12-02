@@ -13,6 +13,7 @@ const {
 const cfg = require('./config');
 const cooldown = require('./cooldown');
 const expiry = require('./gameExpiry');
+const emojis = require('./customEmoji');
 const Race = require('../models/funeconomy/race');
 const Economy = require('../models/funeconomy/economy');
 const Registration = require('../models/funeconomy/registration');
@@ -130,14 +131,14 @@ function lobbyContainer(race, { expired = false } = {}) {
 }
 
 /** Satu garis pelari: ┈┈🐎┈┈🏁. Kalau hewan sudah sampai finish dan dia juara 1-3, medalinya muncul di samping namanya. */
-function laneLine(race, index, position, medals) {
+function laneLine(race, index, position, medals, running = false) {
     const id = race.players[index];
     const pos = Math.min(TRACK, Math.max(0, position ?? 0));
     const medal = pos >= TRACK ? medals.get(id) : null;
     // Nomor = urutan join (pemain yang join duluan nomor 1), dirata supaya garis tetap sejajar.
     const width = String(race.players.length).length + 1;
     const prefix = `\`${`${index + 1}.`.padStart(width)}\` `;
-    return `${prefix}${'┈'.repeat(pos)}${animalFor(race._id, index)}${'┈'.repeat(TRACK - pos)}🏁 <@${id}>${medal ? ` ${medal}` : ''}`;
+    return `${prefix}${'┈'.repeat(pos)}${animalFor(race._id, index, running)}${'┈'.repeat(TRACK - pos)}🏁 <@${id}>${medal ? ` ${medal}` : ''}`;
 }
 
 // Baris kosong di antara garis pelari supaya tidak dempet.
@@ -148,7 +149,7 @@ const medalsOf = (race) => new Map(race.results.map((r) => [r.userId, PLACE_EMOJ
 /** Frame balapan: satu garis per pelari, semua garis sama panjang. */
 function raceContainer(race, positions) {
     const medals = medalsOf(race);
-    const lanes = race.players.map((_, i) => laneLine(race, i, positions[i], medals)).join(LANE_GAP);
+    const lanes = race.players.map((_, i) => laneLine(race, i, positions[i], medals, true)).join(LANE_GAP);
     return new ContainerBuilder()
         .setAccentColor(0xf5a623)
         .addTextDisplayComponents(text("### 🏇 **And they're off!**"))
@@ -204,6 +205,34 @@ function finalContainer(race, { expired = false, positions = null } = {}) {
         return win ? `${PLACE_EMOJI[win.place - 1]} <@${id}> won \`${fmt(win.payout)}\`` : `\`${i + 1}.\` <@${id}>`;
     });
     return container.addTextDisplayComponents(text(lines.join('\n')));
+}
+
+/**
+ * Pesan pengumuman pemenang (dikirim sebagai pesan baru setelah balapan selesai): judul dengan emoji boss shock
+ * (tanpa #, jadi tidak besar), para juara di tengah lengkap dengan hadiah + emoji cash, footer dengan emoji tiket fight boss.
+ */
+function winnersContainer(race) {
+    const title = isRace(race) ? 'Race Winners!' : 'Thin Ice Survivors!';
+    const lines = race.results.map((r) => {
+        const icon = isRace(race) ? animalFor(race._id, race.players.indexOf(r.userId)) : '⛄';
+        return `${PLACE_EMOJI[r.place - 1]} <@${r.userId}> (${icon}) — **+${fmt(r.payout)}** ${cfg.CASH_EMOJI}`;
+    });
+    return new ContainerBuilder()
+        .setAccentColor(0x00ff00)
+        .addTextDisplayComponents(text(`${emojis.bossShock()} **${title}** 🏆`))
+        .addSeparatorComponents(divider())
+        .addTextDisplayComponents(text(lines.join('\n')))
+        .addSeparatorComponents(divider())
+        .addTextDisplayComponents(text(`-# ${emojis.bossTicket()} The prize has been added to each winner's balance!`));
+}
+
+async function announceWinners(client, race) {
+    try {
+        const channel = await client.channels.fetch(race.channelId);
+        await channel?.send({ ...options(winnersContainer(race)), flags: MessageFlags.IsComponentsV2 });
+    } catch (error) {
+        console.warn(`[FUNECONOMY] Could not announce race winners: ${error.message}`);
+    }
 }
 
 /* ---------- uang ---------- */
@@ -367,6 +396,7 @@ async function runRace(client, race, frames) {
         const last = isRace(race) ? frames[frames.length - 1] : null;
         await edit(finalContainer(race, { positions: last }));
         if (paid) await Race.deleteOne({ _id: race._id, status: 'racing' });
+        await announceWinners(client, race);
         expiry.scheduleFinished(client, race, (r) => options(finalContainer(r, { expired: true, positions: last })));
     } finally {
         animating.delete(key);

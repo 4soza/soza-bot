@@ -10,7 +10,13 @@ const PLACE_EMOJI = ['🥇', '🥈', '🥉'];
 
 // Pembagian hadiah (persen) menurut jumlah pemenang.
 const TRACK = 12; // panjang lintasan balapan (petak)
-const ANIMALS = ['🐎', '🐇', '🐢', '🦆', '🐕', '🐈', '🐖', '🦊', '🐑', '🦘', '🐿️', '🦌'];
+// 20 hewan (sama dengan jumlah pemain maksimal, jadi tidak ada yang kembar). key = nama emoji kustom `race_<key>`
+// (gambar di assets/emoji/race_<key>.png, menghadap kanan); emoji = cadangan kalau emoji kustom belum tersedia.
+const ANIMALS = [
+    ['horse', '🐎'], ['rabbit', '🐇'], ['turtle', '🐢'], ['duck', '🦆'], ['dog', '🐕'], ['cat', '🐈'], ['pig', '🐖'],
+    ['fox', '🦊'], ['sheep', '🐑'], ['kangaroo', '🦘'], ['squirrel', '🐿️'], ['deer', '🦌'], ['rooster', '🐓'], ['cow', '🐄'],
+    ['elephant', '🐘'], ['giraffe', '🦒'], ['panda', '🐼'], ['lion', '🦁'], ['monkey', '🐒'], ['crocodile', '🐊']
+].map(([key, emoji]) => ({ key, emoji }));
 
 const SPLITS = { 1: [100], 2: [60, 40], 3: [50, 30, 20] };
 
@@ -65,9 +71,13 @@ function simulate(players) {
     return { frames, order: [...alive, ...eliminated.reverse()] };
 }
 
-const animalFor = (raceId, index) => {
+/** Hewan pemain ke-`index`. running = versi bergerak (GIF) yang dipakai selama balapan; lobby dan hasil akhir memakai yang diam. */
+const animalFor = (raceId, index, running = false) => {
     const seed = parseInt(String(raceId).slice(-6), 16) || 0;
-    return ANIMALS[(seed + index * 5) % ANIMALS.length];
+    // 7 saling prima dengan 20, jadi 20 pemain pertama selalu mendapat hewan yang berbeda.
+    const animal = ANIMALS[(seed + index * 7) % ANIMALS.length];
+    const custom = require('./customEmoji');
+    return (running && custom.get(`race_${animal.key}_run`)) || custom.get(`race_${animal.key}`) || animal.emoji;
 };
 
 /**
@@ -109,5 +119,5 @@ function simulateRace(players, winners) {
 
 module.exports = {
     MIN_PLAYERS, MAX_PLAYERS, LOBBY_MS, COUNTDOWN_MS, MIN_PRIZE, MAX_WINNERS, PLACE_EMOJI, TRACK,
-    parsePrize, splitPrize, simulate, simulateRace, animalFor
+    parsePrize, splitPrize, simulate, simulateRace, animalFor, ANIMALS
 };
