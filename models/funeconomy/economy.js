@@ -158,6 +158,32 @@ async function refundRacePrize(userId, raceId, amount) {
     ).lean();
 }
 
+/** Bayar biaya masuk lomba berbayar tepat sekali per lomba (true kalau sudah/baru terbayar). */
+async function deductRaceEntry(userId, raceId, amount) {
+    if (isOwner(userId)) return true;
+    await ensureAccount(userId);
+    const marker = String(raceId);
+    const updated = await FunEconomy.findOneAndUpdate(
+        { userId, cash: { $gte: amount }, lastRaceEntryId: { $ne: marker } },
+        { $inc: { cash: -amount }, $set: { lastRaceEntryId: marker } },
+        { new: true }
+    ).select('_id').lean();
+    if (updated) return true;
+
+    const existing = await FunEconomy.findOne({ userId }).select('lastRaceEntryId').lean();
+    return existing?.lastRaceEntryId === marker;
+}
+
+/** Kembalikan biaya masuk tepat sekali (hanya kalau memang terbayar). Penanda dikosongkan supaya join ulang bisa membayar lagi. */
+async function refundRaceEntry(userId, raceId, amount) {
+    if (isOwner(userId)) return ownerSnapshot(userId);
+    return FunEconomy.findOneAndUpdate(
+        { userId, lastRaceEntryId: String(raceId) },
+        { $inc: { cash: amount }, $set: { lastRaceEntryId: null } },
+        { new: true }
+    ).lean();
+}
+
 /** Bayar hadiah juara lomba tepat sekali. */
 async function addRacePayout(userId, raceId, amount) {
     if (isOwner(userId)) return ownerSnapshot(userId);
@@ -279,6 +305,6 @@ async function top(limit = 10) {
 
 module.exports = {
     getCash, getBetBalance, deductBet, addGamePayout, resetCash, isOwner, settleBet, deduct, deductMinesBet, add, addLotteryPayout, addBlackjackPayout, addMinesPayout,
-    deductHighLowBet, addHighLowPayout, deductSnailBet, addSnailPayout, deductRacePrize, refundRacePrize, addRacePayout,
+    deductHighLowBet, addHighLowPayout, deductSnailBet, addSnailPayout, deductRacePrize, refundRacePrize, addRacePayout, deductRaceEntry, refundRaceEntry,
     claimDaily, getLastDailyDay, top, ensureAccount
 };
