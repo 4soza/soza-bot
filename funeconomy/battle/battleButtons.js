@@ -102,20 +102,20 @@ async function handleWeaponSell(interaction, parts) {
 	if (interaction.user.id !== ownerId) return ephemeral(interaction, "This isn't your sell!");
 	const current = await weaponDb.findRankWeapons(ownerId, rank);
 	if (action === 'cancel') {
-		return interaction.update({ ...weaponView.sellMessage(ownerId, rank, current, { disabled: true, color: 0xff0000, result: '❎ Cancelled. Nothing was sold.', withFile: false }), files: undefined });
+		return interaction.update({ ...weaponView.sellMessage(ownerId, rank, current, { disabled: true, color: 0xff0000, result: '❎ Cancelled. Nothing was sold.' }), attachments: [] });
 	}
 	const removed = await weaponDb.removeRank(ownerId, rank);
 	if (!removed.deleted) {
-		return interaction.update({ ...weaponView.sellMessage(ownerId, rank, [], { disabled: true, color: 0xff0000, result: 'You do not have any weapons of that rank to sell!', withFile: false }), files: undefined });
+		return interaction.update({ ...weaponView.sellMessage(ownerId, rank, [], { disabled: true, color: 0xff0000, result: 'You do not have any weapons of that rank to sell!' }), attachments: [] });
 	}
 	const price = weaponDb.SELL_PRICES[removed.rank] * removed.deleted;
 	await Economy.add(ownerId, price);
 	const cash = require('../config').CASH_EMOJI;
 	const rankEmoji = removed.weapons[0].rank.emoji;
 	return interaction.update({ ...weaponView.sellMessage(ownerId, rank, removed.weapons, {
-		disabled: true, color: 0x00ff00, withFile: false,
+		disabled: true, color: 0x00ff00,
 		result: `💰 Sold **${removed.deleted}** ${rankEmoji} ${removed.rank} weapons for **${price.toLocaleString('en-US')}** ${cash}!`
-	}), files: undefined });
+	}), attachments: [] });
 }
 
 const avatarOf = (user) => user.displayAvatarURL?.({ extension: 'png', size: 128 });
