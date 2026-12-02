@@ -39,10 +39,14 @@ function boardCells(game) {
     const planted = game.flowers.length;
     if (game.status === 'eaten') {
         const predator = predatorOf(game.predator);
+        // Pemangsa ada di petak setelah 💥. Kalau 💥 ada di petak terakhir (tidak ada petak setelahnya), pemangsa
+        // menggantikan bunga terakhir, yaitu petak sebelum 💥 (seperti OwO).
+        const predatorAt = planted + 1 < game.steps ? planted + 1 : planted - 1;
+        const predatorCell = rowOf(predatorAt) % 2 === 1 ? facingRight(`${predator.key}_r`, predator.emoji) : predator.emoji;
         for (let i = 0; i < game.steps; i += 1) {
-            if (i < planted) cells.push(game.flowers[i]);
+            if (i === predatorAt) cells.push(predatorCell);
+            else if (i < planted) cells.push(game.flowers[i]);
             else if (i === planted) cells.push('💥');
-            else if (i === planted + 1) cells.push(rowOf(i) % 2 === 1 ? facingRight(`${predator.key}_r`, predator.emoji) : predator.emoji);
             else cells.push('🟥');
         }
         return cells;

@@ -75,7 +75,7 @@ function lobbyContainer(race, { expired = false } = {}) {
         ? race.players.map((id, i) => {
             const icon = race.mode === 'race' ? animalFor(race._id, i) : '⛄';
             return `\`${`${i + 1}.`.padStart(width)}\` ${icon} <@${id}>`;
-        }).join('\n')
+        }).join('\n\n')
         : mode.empty;
 
     const container = new ContainerBuilder()
@@ -124,12 +124,15 @@ function laneLine(race, index, position, medals) {
     return `${prefix}${'┈'.repeat(pos)}${animalFor(race._id, index)}${'┈'.repeat(TRACK - pos)}🏁 <@${id}>${medal ? ` ${medal}` : ''}`;
 }
 
+// Baris kosong di antara garis pelari supaya tidak dempet.
+const LANE_GAP = '\n\n';
+
 const medalsOf = (race) => new Map(race.results.map((r) => [r.userId, PLACE_EMOJI[r.place - 1]]));
 
 /** Frame balapan: satu garis per pelari, semua garis sama panjang. */
 function raceContainer(race, positions) {
     const medals = medalsOf(race);
-    const lanes = race.players.map((_, i) => laneLine(race, i, positions[i], medals)).join('\n');
+    const lanes = race.players.map((_, i) => laneLine(race, i, positions[i], medals)).join(LANE_GAP);
     return new ContainerBuilder()
         .setAccentColor(0xf5a623)
         .addTextDisplayComponents(text("### 🏇 **And they're off!**"))
@@ -173,7 +176,7 @@ function finalContainer(race, { expired = false, positions = null } = {}) {
     if (race.mode === 'race' && positions) {
         const medals = medalsOf(race);
         // Urutan garis sama seperti saat balapan (urutan join), tanpa nomor; juara ditandai medali.
-        const lanes = race.players.map((_, i) => laneLine(race, i, positions[i], medals)).join('\n');
+        const lanes = race.players.map((_, i) => laneLine(race, i, positions[i], medals)).join(LANE_GAP);
         return container
             .addTextDisplayComponents(text(podium))
             .addSeparatorComponents(divider())
