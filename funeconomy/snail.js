@@ -47,9 +47,13 @@ function boardCells(game) {
         }
         return cells;
     }
+    const snail = (i) => (rowOf(i) % 2 === 0 ? facingRight('snail_r', '🐌') : '🐌');
     for (let i = 0; i < game.steps; i += 1) {
-        if (i < planted) cells.push(game.flowers[i]);
-        else if (i === planted) cells.push(rowOf(i) % 2 === 0 ? facingRight('snail_r', '🐌') : '🐌');
+        if (planted >= game.steps) {
+            // Semua langkah selesai: siput berdiri di petak terakhir (menutupi bunga terakhir), seperti OwO.
+            cells.push(i === game.steps - 1 ? snail(i) : game.flowers[i]);
+        } else if (i < planted) cells.push(game.flowers[i]);
+        else if (i === planted) cells.push(snail(i));
         else cells.push('🟩');
     }
     return cells;
@@ -75,6 +79,8 @@ function boardText(game) {
 function render(game, userId, { resumed = false, expired = false } = {}) {
     const plants = game.flowers.length;
     const ended = TERMINAL_STATES.has(game.status);
+    // Semua langkah sudah ditanam: tidak bisa Plant lagi, tinggal Cash Out (tidak otomatis).
+    const cleared = plants >= game.steps;
     const currentPayout = plants ? payoutFor(game.bet, game.steps, plants) : 0;
     const currentAmount = game.status === 'cashed_out' ? game.payout : currentPayout;
     const nextPayout = plants < game.steps ? payoutFor(game.bet, game.steps, plants + 1) : null;
@@ -82,7 +88,7 @@ function render(game, userId, { resumed = false, expired = false } = {}) {
     let heading;
     if (game.status === 'eaten') {
         heading = `### 💥 **<@${userId}>'s snail got eaten by ${predatorOf(game.predator).label}!**`;
-    } else if (game.status === 'cashed_out') {
+    } else if (game.status === 'cashed_out' || cleared) {
         heading = `### 🌻 **<@${userId}>'s snail finished planting the garden!**`;
     } else if (resumed) {
         heading = `### 🐌 **<@${userId}>'s snail is back in the garden.**`;
@@ -98,7 +104,7 @@ function render(game, userId, { resumed = false, expired = false } = {}) {
     const nextLine = `**Next:** ${nextValue}`;
     const summary = [
         `-# **Bet:** \`${fmt(game.bet)}\`  **Steps:** \`${game.steps}\`  **Failure Chance:** \`${failText}\``,
-        game.status === 'eaten' ? `-# ~~${currentLine}~~  ~~${nextLine}~~` : `-# ${currentLine}  ${ended ? `~~${nextLine}~~` : nextLine}`
+        game.status === 'eaten' ? `-# ~~${currentLine}~~  ~~${nextLine}~~` : `-# ${currentLine}  ${ended || cleared ? `~~${nextLine}~~` : nextLine}`
     ].join('\n');
 
     // Merah saat kalah, hijau setelah ada tanam yang berhasil/cash out, biru di awal, abu-abu saat kadaluarsa.
@@ -298,7 +304,10 @@ async function handleButton(interaction) {
             return reply(interaction, await completeGame(finished));
         }
 
-        // Plant: server yang menentukan hasilnya.
+        // Plant: server yang menentukan hasilnya. Kebun yang sudah selesai tidak bisa ditanam lagi.
+        if (plants >= active.steps) {
+            return interaction.followUp({ content: 'The garden is finished. Cash out to collect your winnings!', flags: MessageFlags.Ephemeral });
+        }
         if (!plantSucceeds(active.steps)) {
             const finished = await Snail.findOneAndUpdate(
                 versionFilter,
@@ -310,16 +319,8 @@ async function handleButton(interaction) {
         }
 
         const flowers = [...active.flowers, randomFlower()];
-        const clearedGarden = flowers.length === active.steps;
-        const update = clearedGarden
-            ? {
-                $set: { flowers, status: 'cashed_out', payout: payoutFor(active.bet, active.steps, flowers.length) },
-                $inc: { version: 1 }
-            }
-            : { $set: { flowers }, $inc: { version: 1 } };
-        const updated = await Snail.findOneAndUpdate(versionFilter, update, { new: true }).lean();
+        const updated = await Snail.findOneAndUpdate(versionFilter, { $set: { flowers }, $inc: { version: 1 } }, { new: true }).lean();
         if (!updated) return sendCurrentBoard(interaction, await Snail.findOne({ userId: ownerId }).lean());
-        if (clearedGarden) return reply(interaction, await completeGame(updated));
         return interaction.editReply(boardMessageOptions(updated));
     } catch (error) {
         console.error('[FUNECONOMY] Snail Garden button error:', error);
