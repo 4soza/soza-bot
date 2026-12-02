@@ -452,7 +452,7 @@ async function handleHostButton(interaction, race, action) {
 
 /* ---------- command ---------- */
 
-async function startCommand(message, args, client, mode = 'ice') {
+async function startGame(message, args, client, mode) {
     if (!message.guild) return send(message, errorLine(displayName(message), 'this game can only be started in a server!'));
     if (!(await ensureRegistered(message, client))) return;
 
@@ -478,12 +478,12 @@ async function startCommand(message, args, client, mode = 'ice') {
 
     let race = null;
     try {
-        if (await Race.exists({ hostId, status: { $in: ['pending', 'lobby', 'racing'] } })) {
-            return send(message, errorLine(name, 'you already have a game going on!'));
+        if (await Race.exists({ hostId, status: { $in: ACTIVE_STATUSES } })) {
+            return sendTemporaryError(message, errorLine(name, 'you already have a race or Thin Ice game running!'));
         }
 
         race = (await Race.create({
-            hostId, mode, guildId: message.guild.id, prize, top, status: 'pending', expiresAt: new Date(Date.now() + LOBBY_MS)
+            hostId, mode, guildId: message.guild.id, channelId: message.channel.id, prize, top, status: 'pending', expiresAt: new Date(Date.now() + LOBBY_MS)
         })).toObject();
 
         if (!(await Economy.deductRacePrize(hostId, race._id, prize))) {
@@ -515,6 +515,31 @@ async function startCommand(message, args, client, mode = 'ice') {
         schedule(client, race);
     } finally {
         releaseGambleLock(hostId);
+    }
+}
+
+const ACTIVE_STATUSES = ['pending', 'lobby', 'racing'];
+const starting = new Set(); // channelId yang sedang membuat game (mencegah dua command bersamaan lolos)
+
+/**
+ * Pintu masuk srace / sice. Satu channel hanya boleh punya satu game yang berjalan (lobby sampai selesai);
+ * kalau ada yang mencoba lagi, muncul pesan yang hilang sendiri setelah 3 detik.
+ */
+async function startCommand(message, args, client, mode = 'ice') {
+    if (!message.guild) return send(message, errorLine(displayName(message), 'this game can only be started in a server!'));
+    const channelId = message.channel.id;
+    const busy = () => sendTemporaryError(
+        message,
+        errorLine(displayName(message), "there's still a race or Thin Ice game running in this channel! Please wait until it's over.")
+    );
+
+    if (starting.has(channelId)) return busy();
+    starting.add(channelId);
+    try {
+        if (await Race.exists({ channelId, status: { $in: ACTIVE_STATUSES } })) return busy();
+        return await startGame(message, args, client, mode);
+    } finally {
+        starting.delete(channelId);
     }
 }
 
