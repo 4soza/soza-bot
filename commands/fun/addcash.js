@@ -6,7 +6,7 @@ const {
 const Economy = require('../../models/funeconomy/economy');
 const cfg = require('../../funeconomy/config');
 
-const MAX_GRANT = 1_000_000_000;
+const MAX_GRANT = 100_000_000_000; // 100 miliar per pakai
 
 function money(value) {
     return `${cfg.CASH_EMOJI} ${Math.floor(value || 0).toLocaleString('en-US')} ${cfg.CASH_NAME}`;
