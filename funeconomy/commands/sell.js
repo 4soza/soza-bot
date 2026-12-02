@@ -9,6 +9,7 @@ const { parseExchangeArgs, rankSummary } = require('../zoo/args');
 const ringShop = require('../shop/ringShop');
 const weaponDb = require('../battle/weaponDb');
 const weaponView = require('../battle/weaponView');
+const { EXPIRE_MS, EXPIRED_COLOR } = require('../gameExpiry');
 
 // Rank senjata untuk jual: cw uw rw ew mw lw fw (atau "uncommonweapons"). Kata "common"/"rare" sendiri tetap jual hewan.
 function weaponRank(token) {
@@ -60,10 +61,26 @@ module.exports = {
             cooldown.start('sell', userId);
             const weapons = await weaponDb.findRankWeapons(userId, wRank);
             if (!weapons.length) return err(message, name, 'You do not have any weapons of that rank to sell!');
-            // Tanpa kadaluarsa/abu-abu: edit dengan lampiran membuat gambar jadi dobel.
-            return message.channel.send({
+            const sent = await message.channel.send({
                 ...weaponView.sellMessage(userId, wRank, weapons), allowedMentions: { parse: [] }
             });
+            // Kadaluarsa seperti boss: abu-abu, tombol mati. Lampiran dikirim ulang dengan attachments: [] supaya gambar tidak dobel.
+            const timer = setTimeout(async () => {
+                try {
+                    const fresh = await sent.fetch().catch(() => null);
+                    const stillAsking = fresh?.components?.[0]?.components?.[0]?.disabled === false;
+                    if (!stillAsking) return; // sudah dijual / dibatalkan
+                    await fresh.edit({
+                        ...weaponView.sellMessage(userId, wRank, weapons, { disabled: true, color: EXPIRED_COLOR }),
+                        attachments: [],
+                        allowedMentions: { parse: [] }
+                    });
+                } catch (error) {
+                    console.error('[FUNECONOMY] Could not expire sell message:', error.message);
+                }
+            }, EXPIRE_MS);
+            timer.unref?.();
+            return sent;
         }
 
         const parsed = parseExchangeArgs(args);
