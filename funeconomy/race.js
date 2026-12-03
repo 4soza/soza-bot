@@ -574,6 +574,12 @@ async function handleHostButton(interaction, race, action) {
 
 /* ---------- command ---------- */
 
+/** Argumen perintah tanpa tag (@orang, @role, @everyone, @here, #channel) dan tanpa tanda kurung, supaya `spr all 3 @role` tetap jalan. */
+const argTokens = (args) => args.join(' ')
+    .replace(/<(?:@[!&]?|#)\d+>|@everyone|@here/g, ' ')
+    .replace(/[()]/g, ' ')
+    .trim().split(/\s+/).filter(Boolean);
+
 /** Lomba berbayar: host menentukan biaya masuk; host otomatis ikut (nomor 1) dan membayar juga. */
 async function startPaid(message, args, client) {
     if (!(await ensureRegistered(message, client))) return;
@@ -581,7 +587,7 @@ async function startPaid(message, args, client) {
     const name = displayName(message);
     const usage = errorLine(name, `use \`${cfg.PREFIX}${MODES.paid.command} <entry fee> [winners 1-${MAX_WINNERS}]\`, for example \`${cfg.PREFIX}${MODES.paid.command} 1m 3\`.`);
 
-    const tokens = args.join(' ').replace(/[()]/g, ' ').trim().split(/\s+/).filter(Boolean);
+    const tokens = argTokens(args);
     if (!tokens.length || tokens.length > 2) return send(message, usage);
     const top = tokens[1] === undefined ? 1 : Number(tokens[1]);
     if (!Number.isInteger(top) || top < 1 || top > MAX_WINNERS) {
@@ -649,7 +655,7 @@ async function startGame(message, args, client, mode) {
     const usage = errorLine(name, `use \`${cfg.PREFIX}${MODES[mode].command} <prize> [winners 1-${MAX_WINNERS}]\`, for example \`${cfg.PREFIX}${MODES[mode].command} 1b 3\`.`);
 
     // Boleh "1b 3" atau "1b (3)".
-    const tokens = args.join(' ').replace(/[()]/g, ' ').trim().split(/\s+/).filter(Boolean);
+    const tokens = argTokens(args);
     if (!tokens.length || tokens.length > 2) return send(message, usage);
     const top = tokens[1] === undefined ? 1 : Number(tokens[1]);
     if (!Number.isInteger(top) || top < 1 || top > MAX_WINNERS) {
