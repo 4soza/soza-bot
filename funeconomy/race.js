@@ -20,7 +20,7 @@ const Registration = require('../models/funeconomy/registration');
 const { ensureRegistered } = require('./register');
 const {
     MIN_PLAYERS, MAX_PLAYERS, LOBBY_MS, COUNTDOWN_MS, MIN_PRIZE, MAX_WINNERS, PLACE_EMOJI,
-    parsePrize, splitPrize, simulate, simulateRace, animalFor, TRACK
+    parsePrize, splitPrize, simulate, simulateRace, animalFor, TRACK, DEFAULT_PAID_LIMIT
 } = require('./raceMath');
 const {
     fmt, displayName, send, sendTemporaryError, errorLine, acquireGambleLock, releaseGambleLock, onCooldown, sleep
@@ -574,6 +574,29 @@ async function handleHostButton(interaction, race, action) {
 
 /* ---------- command ---------- */
 
+/**
+ * Baca nominal dari command. Hanya sprace (berbayar) yang dibatasi: batasnya /racelimit channel ini (bawaan 500 juta),
+ * `all` = saldo tapi paling banyak sebesar batas itu, dan nominal yang disebut tidak boleh melewatinya.
+ * srace dan sice tetap bebas: `all` = seluruh saldo, nominal apa pun boleh.
+ * Return { value, error } (value null = bukan angka).
+ */
+async function resolveAmount(token, balance, channelId, mode) {
+    if (mode !== 'paid') return { value: parsePrize(token, balance) };
+
+    let limit = 0;
+    try {
+        limit = await require('../models/funeconomy/channelSettings').getRaceLimit(channelId);
+    } catch (error) {
+        console.warn(`[FUNECONOMY] Could not read race limit: ${error.message}`);
+    }
+    if (!(limit > 0)) limit = DEFAULT_PAID_LIMIT;
+
+    if (String(token).toLowerCase() === 'all') return { value: Math.min(balance, limit) };
+    const value = parsePrize(token, balance);
+    if (value !== null && value > limit) return { value, error: `the maximum bet is **${fmt(limit)}**!` };
+    return { value };
+}
+
 /** Argumen perintah tanpa tag (@orang, @role, @everyone, @here, #channel) dan tanpa tanda kurung, supaya `spr all 3 @role` tetap jalan. */
 const argTokens = (args) => args.join(' ')
     .replace(/<(?:@[!&]?|#)\d+>|@everyone|@here/g, ' ')
@@ -595,8 +618,10 @@ async function startPaid(message, args, client) {
     }
 
     const balance = await Economy.getBetBalance(hostId);
-    const fee = parsePrize(tokens[0], balance);
+    const resolved = await resolveAmount(tokens[0], balance, message.channel.id, 'paid');
+    const fee = resolved.value;
     if (fee === null) return send(message, usage);
+    if (resolved.error) return sendTemporaryError(message, errorLine(name, resolved.error), 5000);
     if (fee < MIN_PRIZE) return send(message, errorLine(name, `the entry fee must be at least **${fmt(MIN_PRIZE)}**!`));
     if (fee > balance) return sendTemporaryError(message, errorLine(name, `you don't have enough ${cfg.CASH_NAME}!`));
     if (onCooldown(message, 'race')) return;
@@ -662,7 +687,7 @@ async function startGame(message, args, client, mode) {
     }
 
     const balance = await Economy.getBetBalance(hostId);
-    const prize = parsePrize(tokens[0], balance);
+    const prize = (await resolveAmount(tokens[0], balance, message.channel.id, mode)).value;
     if (prize === null) return send(message, usage);
     if (prize < MIN_PRIZE) return send(message, errorLine(name, `the prize must be at least **${fmt(MIN_PRIZE)}**!`));
     if (prize > balance) return sendTemporaryError(message, errorLine(name, `you don't have enough ${cfg.CASH_NAME}!`));

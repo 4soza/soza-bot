@@ -9,6 +9,8 @@ const MAX_WINNERS = 3;
 const PLACE_EMOJI = ['🥇', '🥈', '🥉'];
 
 // Pembagian hadiah (persen) menurut jumlah pemenang.
+// Batas biaya masuk sprace (juga batas `all`) kalau channel belum diatur lewat /racelimit.
+const DEFAULT_PAID_LIMIT = 500_000_000;
 const TRACK = 12; // panjang lintasan balapan (petak)
 // 20 hewan (sama dengan jumlah pemain maksimal, jadi tidak ada yang kembar). key = nama emoji kustom `race_<key>`
 // (gambar di assets/emoji/race_<key>.png, menghadap kanan); emoji = cadangan kalau emoji kustom belum tersedia.
@@ -151,6 +153,6 @@ function simulateRace(players, winners) {
 }
 
 module.exports = {
-    MIN_PLAYERS, MAX_PLAYERS, LOBBY_MS, COUNTDOWN_MS, MIN_PRIZE, MAX_WINNERS, PLACE_EMOJI, TRACK,
+    DEFAULT_PAID_LIMIT, MIN_PLAYERS, MAX_PLAYERS, LOBBY_MS, COUNTDOWN_MS, MIN_PRIZE, MAX_WINNERS, PLACE_EMOJI, TRACK,
     parsePrize, splitPrize, simulate, simulateRace, animalFor, ANIMALS
 };
