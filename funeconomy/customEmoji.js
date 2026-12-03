@@ -45,6 +45,8 @@ const DEFS = {
     cr3: { animated: true, fallback: '📦' },
     // boss: tiket untuk melawan boss, crate boss (diam, bergetar, terbuka)
     boss_shock: { fallback: '😱' },
+    boss_accept: { fallback: '👍' },
+    race_trophy: { fallback: '🏆' },
     boss_time: { fallback: '⏳' },
     boss_fighters: { fallback: '⚔️' },
     boss_defeated: { fallback: '💀' },
@@ -200,6 +202,8 @@ const crateOpen = () => get('cr3');
 const bossShock = () => get('boss_shock');
 const bossTime = () => get('boss_time');
 const bossFighters = () => get('boss_fighters');
+const bossAccept = () => get('boss_accept');
+const raceTrophy = () => get('race_trophy');
 const bossDefeated = () => get('boss_defeated');
 const bossVictory = () => get('boss_victory');
 const bossRan = () => get('boss_ran');
@@ -293,4 +297,4 @@ function reset() { live.clear(); apply(); }
 /** id emoji kustom dari teks `<:nama:id>` (atau null untuk emoji Unicode). */
 const customId = (text) => /^<a?:\w+:(\d+)>$/.exec(String(text || ''))?.[1] || null;
 
-module.exports = { DEFS, get, gear, gearTiers, bossTiers, buff, robot, floot, flootShake, flootOpen, shard, essence, unknown, crate, crateShake, crateOpen, bossShock, bossTime, bossFighters, bossDefeated, bossVictory, bossRan, bossStats, bossTicket, bossTicketUsed, bossCrate, bossCrateShake, bossCrateOpen, lootbox, lootboxShake, lootboxOpen, apply, sync, reset, customId, button };
+module.exports = { DEFS, get, gear, gearTiers, bossTiers, buff, robot, floot, flootShake, flootOpen, shard, essence, unknown, crate, crateShake, crateOpen, bossShock, bossAccept, raceTrophy, bossTime, bossFighters, bossDefeated, bossVictory, bossRan, bossStats, bossTicket, bossTicketUsed, bossCrate, bossCrateShake, bossCrateOpen, lootbox, lootboxShake, lootboxOpen, apply, sync, reset, customId, button };

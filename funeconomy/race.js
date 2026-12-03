@@ -219,11 +219,11 @@ function winnersContainer(race) {
     });
     return new ContainerBuilder()
         .setAccentColor(0x00ff00)
-        .addTextDisplayComponents(text(`${emojis.bossShock()} **${title}** 🏆`))
+        .addTextDisplayComponents(text(`# ${emojis.bossShock()} ${title} ${emojis.raceTrophy()}`))
         .addSeparatorComponents(divider())
         .addTextDisplayComponents(text(lines.join('\n')))
         .addSeparatorComponents(divider())
-        .addTextDisplayComponents(text(`-# ${emojis.bossTicket()} The prize has been added to each winner's balance!`));
+        .addTextDisplayComponents(text(`-# ${emojis.bossAccept()} The prize has been added to each winner's balance!`));
 }
 
 async function announceWinners(client, race) {
