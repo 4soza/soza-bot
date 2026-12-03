@@ -101,6 +101,20 @@ const animalFor = (raceId, index, running = false) => {
  * Simulasikan balapan (srace): tiap putaran tiap pelari maju 0-3 petak (acak, semua sama peluangnya) sampai ada
  * `winners` pelari yang finis. Return { frames, order }: frames = posisi semua pelari tiap putaran, order = userId urut juara.
  */
+/**
+ * Langkah satu hewan pada satu giliran. Kebanyakan 1-2 petak (jarang 0 atau 3), lalu yang jauh tertinggal diberi dorongan
+ * kecil dan yang jauh di depan diperlambat sedikit, supaya hewan-hewan tetap berdekatan dan balapan terasa sengit.
+ * Berlaku sama untuk semua hewan, jadi peluang menang tetap adil.
+ */
+function raceStep(position, lead, avg) {
+    const r = crypto.randomInt(100);
+    let step = r < 8 ? 0 : r < 48 ? 1 : r < 92 ? 2 : 3;
+    if (lead - position >= 3) step = Math.max(step, 2) + (crypto.randomInt(100) < 35 ? 1 : 0);
+    else if (lead - position >= 2 && step < 2) step += 1;
+    if (position === lead && lead - avg >= 1.5) step = Math.min(step, 1);
+    return step;
+}
+
 function simulateRace(players, winners) {
     const pos = players.map(() => 0);
     const finishTick = players.map(() => null);
@@ -111,9 +125,11 @@ function simulateRace(players, winners) {
     let finished = 0;
     while (finished < winners && tick < 100) {
         tick += 1;
+        const lead = Math.max(...pos);
+        const avg = pos.reduce((a, b) => a + b, 0) / pos.length;
         for (let i = 0; i < players.length; i += 1) {
             if (finishTick[i] !== null) continue;
-            pos[i] += crypto.randomInt(0, 4);
+            pos[i] += raceStep(pos[i], lead, avg);
             if (pos[i] >= TRACK) {
                 overshoot[i] = pos[i] - TRACK;
                 pos[i] = TRACK;
