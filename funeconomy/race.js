@@ -459,12 +459,12 @@ async function handleButton(interaction) {
         return ephemeral(interaction, `You haven't registered yet! Use any economy command first (like \`${cfg.PREFIX}daily\`).`);
     }
 
+    // Satu orang hanya boleh ikut satu game SEJENIS pada satu waktu, walau di channel lain (jenis lain tetap boleh).
+    const elsewhere = await activeElsewhere(userId, race.mode, race._id);
+    if (elsewhere) return ephemeral(interaction, `You're already in ${BUSY_NAME[race.mode] || 'a game'} in <#${elsewhere.channelId}>! Finish it first.`);
+
     if (isPaid(race)) {
         if (race.players.length >= MAX_PLAYERS) return ephemeral(interaction, 'This game is full!');
-        // Satu orang hanya boleh ada di satu lomba berbayar pada satu waktu (penanda bayaran hanya satu per akun).
-        if (await Race.exists({ mode: 'paid', _id: { $ne: race._id }, players: userId, status: { $in: ACTIVE_STATUSES } })) {
-            return ephemeral(interaction, "You're already in another paid race!");
-        }
         let paidOk = false;
         try {
             paidOk = await Economy.deductRaceEntry(userId, race._id, race.entryFee);
@@ -604,9 +604,8 @@ async function startPaid(message, args, client) {
 
     let race = null;
     try {
-        if (await Race.exists({ $or: [{ hostId }, { mode: 'paid', players: hostId }], status: { $in: ACTIVE_STATUSES } })) {
-            return sendTemporaryError(message, errorLine(name, 'you already have a race or Thin Ice game running!'));
-        }
+        const elsewhere = await activeElsewhere(hostId, 'paid');
+        if (elsewhere) return sendTemporaryError(message, errorLine(name, `you're already in a paid race in <#${elsewhere.channelId}>!`));
 
         race = (await Race.create({
             hostId, mode: 'paid', guildId: message.guild.id, channelId: message.channel.id, prize: fee, entryFee: fee, top,
@@ -672,7 +671,10 @@ async function startGame(message, args, client, mode) {
 
     let race = null;
     try {
-        if (await Race.exists({ hostId, status: { $in: ACTIVE_STATUSES } })) {
+        const elsewhere = await activeElsewhere(hostId, mode);
+        if (elsewhere) return sendTemporaryError(message, errorLine(name, `you're already in ${BUSY_NAME[mode]} in <#${elsewhere.channelId}>!`));
+        // Hadiah sponsor memakai satu penanda per akun, jadi satu orang hanya boleh jadi sponsor satu game gratis.
+        if (await Race.exists({ hostId, mode: { $in: ['ice', 'race'] }, status: { $in: ACTIVE_STATUSES } })) {
             return sendTemporaryError(message, errorLine(name, 'you already have a race or Thin Ice game running!'));
         }
 
@@ -713,7 +715,16 @@ async function startGame(message, args, client, mode) {
 }
 
 const ACTIVE_STATUSES = ['pending', 'lobby', 'racing'];
-const starting = new Set(); // channelId yang sedang membuat game (mencegah dua command bersamaan lolos)
+/** Game sejenis (mode sama) yang masih aktif di tempat lain dan melibatkan orang ini (sebagai host atau pemain). */
+async function activeElsewhere(userId, mode, exceptId = null) {
+    const base = { mode, status: { $in: ACTIVE_STATUSES } };
+    if (exceptId) base._id = { $ne: exceptId };
+    return (await Race.findOne({ ...base, players: userId }).select('channelId').lean())
+        || (await Race.findOne({ ...base, hostId: userId }).select('channelId').lean());
+}
+
+const BUSY_NAME = { ice: 'a Thin Ice game', race: 'a race', paid: 'a paid race' };
+const starting = new Set(); // "channelId:mode" yang sedang membuat game (mencegah dua command bersamaan lolos)
 
 /**
  * Pintu masuk srace / sice. Satu channel hanya boleh punya satu game yang berjalan (lobby sampai selesai);
@@ -722,18 +733,20 @@ const starting = new Set(); // channelId yang sedang membuat game (mencegah dua 
 async function startCommand(message, args, client, mode = 'ice') {
     if (!message.guild) return send(message, errorLine(displayName(message), 'this game can only be started in a server!'));
     const channelId = message.channel.id;
+    // Tiap jenis game (sice, srace, spr) punya jalur sendiri di satu channel: hanya game SEJENIS yang saling menunggu.
     const busy = () => sendTemporaryError(
         message,
-        errorLine(displayName(message), "there's still a race or Thin Ice game running in this channel! Please wait until it's over.")
+        errorLine(displayName(message), `there's still ${BUSY_NAME[mode] || 'a game'} running in this channel! Please wait until it's over.`)
     );
 
-    if (starting.has(channelId)) return busy();
-    starting.add(channelId);
+    const key = `${channelId}:${mode}`;
+    if (starting.has(key)) return busy();
+    starting.add(key);
     try {
-        if (await Race.exists({ channelId, status: { $in: ACTIVE_STATUSES } })) return busy();
+        if (await Race.exists({ channelId, mode, status: { $in: ACTIVE_STATUSES } })) return busy();
         return await startGame(message, args, client, mode);
     } finally {
-        starting.delete(channelId);
+        starting.delete(key);
     }
 }
 
