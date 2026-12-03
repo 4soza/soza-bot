@@ -71,11 +71,28 @@ function simulate(players) {
     return { frames, order: [...alive, ...eliminated.reverse()] };
 }
 
-/** Hewan pemain ke-`index`. running = versi bergerak (GIF) yang dipakai selama balapan; lobby dan hasil akhir memakai yang diam. */
+/** Acak urutan 20 hewan untuk satu balapan. Hasilnya tetap sama selama balapan itu berjalan (lobby, animasi, hasil), tapi beda tiap balapan. */
+const animalOrder = (raceId) => {
+    let h = 2166136261;
+    for (const ch of String(raceId)) h = Math.imul(h ^ ch.charCodeAt(0), 16777619) >>> 0; // FNV-1a seluruh id
+    const rand = () => { // mulberry32
+        h = (h + 0x6D2B79F5) >>> 0;
+        let t = h;
+        t = Math.imul(t ^ (t >>> 15), t | 1);
+        t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+        return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+    const order = ANIMALS.map((_, i) => i);
+    for (let i = order.length - 1; i > 0; i--) {
+        const j = Math.floor(rand() * (i + 1));
+        [order[i], order[j]] = [order[j], order[i]];
+    }
+    return order;
+};
+
+/** Hewan pemain ke-`index`: acak tiap balapan, dan 20 pemain pertama selalu dapat hewan yang berbeda. running = versi bergerak (GIF) yang dipakai selama balapan; lobby dan hasil akhir memakai yang diam. */
 const animalFor = (raceId, index, running = false) => {
-    const seed = parseInt(String(raceId).slice(-6), 16) || 0;
-    // 7 saling prima dengan 20, jadi 20 pemain pertama selalu mendapat hewan yang berbeda.
-    const animal = ANIMALS[(seed + index * 7) % ANIMALS.length];
+    const animal = ANIMALS[animalOrder(raceId)[index % ANIMALS.length]];
     const custom = require('./customEmoji');
     return (running && custom.get(`race_${animal.key}_run`)) || custom.get(`race_${animal.key}`) || animal.emoji;
 };
