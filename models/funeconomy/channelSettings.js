@@ -8,7 +8,9 @@ const schema = new mongoose.Schema({
     guildId: { type: String, default: null },
     allDisabled: { type: Boolean, default: false },
     disabled: { type: [String], default: [] },
-    allowed: { type: [String], default: [] }
+    allowed: { type: [String], default: [] },
+    // Batas biaya masuk sprace per channel (0 = pakai bawaan 500 juta). Juga batas untuk `all` di sprace; srace/sice tidak terpengaruh.
+    raceLimit: { type: Number, default: 0 }
 }, { timestamps: true });
 
 const Model = mongoose.models.FunChannelSettings || mongoose.model('FunChannelSettings', schema);
@@ -20,7 +22,8 @@ const cache = new Map();
 const normalize = (doc) => ({
     allDisabled: Boolean(doc?.allDisabled),
     disabled: doc?.disabled || [],
-    allowed: doc?.allowed || []
+    allowed: doc?.allowed || [],
+    raceLimit: Math.max(0, Math.floor(doc?.raceLimit || 0))
 });
 
 async function get(channelId) {
@@ -74,4 +77,12 @@ async function setCommand(channelId, guildId, name, enable) {
     return update(channelId, guildId, change);
 }
 
-module.exports = { get, isBlocked, isDisabled, disableAll, enableAll, setCommand, _internals: { cache } };
+/** Batas sprace yang diatur untuk channel ini (0 = belum diatur, pakai bawaan). */
+async function getRaceLimit(channelId) {
+    return (await get(channelId)).raceLimit;
+}
+
+const setRaceLimit = (channelId, guildId, amount) =>
+    update(channelId, guildId, { $set: { raceLimit: Math.max(0, Math.floor(amount || 0)) } });
+
+module.exports = { get, getRaceLimit, setRaceLimit, isBlocked, isDisabled, disableAll, enableAll, setCommand, _internals: { cache } };
