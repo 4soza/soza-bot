@@ -587,8 +587,14 @@ async function handleHostButton(interaction, race, action) {
  * srace dan sice tetap bebas: `all` = seluruh saldo, nominal apa pun boleh.
  * Return { value, error } (value null = bukan angka).
  */
+const FREE_ALL_LIMIT = 5_000_000_000; // batas "all" untuk srace dan sice
+
 async function resolveAmount(token, balance, channelId, mode) {
-    if (mode !== 'paid') return { value: parsePrize(token, balance) };
+    // srace/sice: "all" dibatasi 5b, tapi nominal yang ditulis sendiri (mis. 6b) tetap boleh lebih besar.
+    if (mode !== 'paid') {
+        if (String(token).toLowerCase() === 'all') return { value: Math.min(balance, FREE_ALL_LIMIT) };
+        return { value: parsePrize(token, balance) };
+    }
 
     let limit = 0;
     try {
