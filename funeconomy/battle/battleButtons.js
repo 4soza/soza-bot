@@ -18,6 +18,7 @@ const teamUtil = require('./teamUtil.js');
 const teamView = require('./teamView.js');
 const challengeDb = require('./challengeDb.js');
 const cfg = require('../config');
+const { EXPIRED_COLOR } = require('../gameExpiry');
 const crateDb = require('./crateDb.js');
 
 const BUTTON_PREFIX = friend.BUTTON_PREFIX;
@@ -102,20 +103,48 @@ async function handleWeaponSell(interaction, parts) {
 	if (interaction.user.id !== ownerId) return ephemeral(interaction, "This isn't your sell!");
 	const current = await weaponDb.findRankWeapons(ownerId, rank);
 	if (action === 'cancel') {
-		return interaction.update({ ...weaponView.sellMessage(ownerId, rank, current, { disabled: true, color: 0xff0000, result: '❎ Cancelled. Nothing was sold.' }), attachments: [] });
+		return interaction.update({ ...weaponView.sellMessage(ownerId, rank, current, { disabled: true, color: EXPIRED_COLOR, withFile: false }) });
 	}
 	const removed = await weaponDb.removeRank(ownerId, rank);
 	if (!removed.deleted) {
-		return interaction.update({ ...weaponView.sellMessage(ownerId, rank, [], { disabled: true, color: 0xff0000, result: 'You do not have any weapons of that rank to sell!' }), attachments: [] });
+		return interaction.update({ ...weaponView.sellMessage(ownerId, rank, [], { disabled: true, color: 0xff0000, result: 'You do not have any weapons of that rank to sell!', withFile: false }) });
 	}
 	const price = weaponDb.SELL_PRICES[removed.rank] * removed.deleted;
 	await Economy.add(ownerId, price);
 	const cash = require('../config').CASH_EMOJI;
 	const rankEmoji = removed.weapons[0].rank.emoji;
-	return interaction.update({ ...weaponView.sellMessage(ownerId, rank, removed.weapons, {
-		disabled: true, color: 0x00ff00,
-		result: `💰 Sold **${removed.deleted}** ${rankEmoji} ${removed.rank} weapons for **${price.toLocaleString('en-US')}** ${cash}!`
-	}), attachments: [] });
+	// Seperti OwO: setelah dijual, pesan konfirmasi diganti jadi teks biasa (tanpa embed, tombol, dan gambar).
+	const icons = removed.weapons.slice(0, 40).map((w) => w.emoji).join('');
+	const more = removed.weapons.length > 40 ? ` +${removed.weapons.length - 40}` : '';
+	return interaction.update({
+		content: `**🔪 | ${userName(interaction.guild, interaction.user)}** sold **${removed.deleted}** ${rankEmoji} ${removed.rank} weapons for **${price.toLocaleString('en-US')}** ${cash}!\n**|** Sold: ${icons}${more}`,
+		embeds: [], components: [], attachments: [], allowedMentions: { parse: [] }
+	});
+}
+
+/* fbattle:sw1:<sell|cancel>:<owner>:<uwid>  - konfirmasi jual satu senjata */
+async function handleSingleSell(interaction, parts) {
+	const [, , action, ownerId, uwid] = parts;
+	if (interaction.user.id !== ownerId) return ephemeral(interaction, "This isn't your sell!");
+	const name = userName(interaction.guild, interaction.user);
+	const doc = await weaponDb.getWeaponDoc(uwid, ownerId);
+	const weapon = weaponDb.parseWeapon(doc);
+	const gone = (text) => interaction.update({ content: `**🚫 | ${name}**, ${text}`, embeds: [], components: [], attachments: [], allowedMentions: { parse: [] } });
+	if (!weapon) return gone('I could not find that weapon!');
+	if (action === 'cancel') {
+		return interaction.update({ ...weaponView.sellOneMessage(ownerId, weapon, { disabled: true, color: EXPIRED_COLOR, withFile: false }) });
+	}
+	const result = await weaponDb.removeWeapon(ownerId, uwid);
+	if (result.error === 'equipped') return gone('please unequip the weapon to sell it!');
+	if (result.error === 'unsellable') return gone('This weapon cannot be sold!');
+	if (result.error === 'favorite') return gone('unfavorite this weapon to sell it!');
+	if (result.error) return gone('I could not find that weapon!');
+	const price = weaponDb.SELL_PRICES[result.weapon.rank.name];
+	await Economy.add(ownerId, price);
+	return interaction.update({
+		content: `**🔪 | ${name}** sold ${result.weapon.rank.emoji}${result.weapon.emoji} **${result.weapon.name}** for **${cfg.CASH_EMOJI} ${price.toLocaleString('en-US')}**`,
+		embeds: [], components: [], attachments: [], allowedMentions: { parse: [] }
+	});
 }
 
 const avatarOf = (user) => user.displayAvatarURL?.({ extension: 'png', size: 128 });
@@ -233,6 +262,7 @@ async function handleButton(interaction) {
 		if (parts[1] === 'cv') return await handleCrateView(interaction, parts);
 		if (parts[1] === 'rr') return await handleReroll(interaction, parts);
 		if (parts[1] === 'sw') return await handleWeaponSell(interaction, parts);
+		if (parts[1] === 'sw1') return await handleSingleSell(interaction, parts);
 		if (parts[1] === 'tv') return await handleTeamView(interaction, parts);
 		if (['tsa', 'tss', 'tsp'].includes(parts[1])) return await handleTeamSettings(interaction, parts);
 	} catch (error) {

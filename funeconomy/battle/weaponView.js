@@ -194,6 +194,7 @@ function sellMessage(ownerId, rankIndex, weapons, { disabled = false, color = EM
 	else {
 		description = `Are you sure you want to sell **${weapons.length}** ${rankEmoji} ${rankName} weapons for **${price.toLocaleString('en-US')}** ${cfg.CASH_EMOJI}?\n\n${shown.join('\n')}`;
 		if (weapons.length > shown.length) description += `\n...and **${weapons.length - shown.length}** more weapons`;
+		if (weapons.some((w) => w.bossKey)) description += '\n\n⚠️ **Warning:** Some of these weapons are Boss Weapons.';
 	}
 	const embed = { color, description };
 	const files = [];
@@ -202,6 +203,28 @@ function sellMessage(ownerId, rankIndex, weapons, { disabled = false, color = EM
 		if (withFile) files.push({ attachment: SELL_IMAGE, name: SELL_IMAGE_NAME });
 	}
 	const id = (action) => `${PREFIX}:sw:${action}:${ownerId}:${rankIndex}`;
+	const row = new ActionRowBuilder().addComponents(
+		new ButtonBuilder().setCustomId(id('sell')).setLabel('Sell').setEmoji(emojis.button(emojis.get('check'))).setStyle(ButtonStyle.Success).setDisabled(disabled),
+		new ButtonBuilder().setCustomId(id('cancel')).setLabel('Cancel').setEmoji(emojis.button(emojis.get('cross'))).setStyle(ButtonStyle.Danger).setDisabled(disabled)
+	);
+	return { embeds: [embed], components: [row], ...(files.length ? { files } : {}) };
+}
+
+/*
+ * Konfirmasi jual satu senjata (`ssell <id>`), seperti OwO. Senjata boss dapat peringatan.
+ * customId: fbattle:sw1:<sell|cancel>:<owner>:<uwid>
+ */
+function sellOneMessage(ownerId, weapon, { disabled = false, color = EMBED_COLOR, withFile = true } = {}) {
+	const price = weaponDb.SELL_PRICES[weapon.rank.name];
+	let description = `Are you sure you want to sell **1** ${weapon.rank.emoji} weapon for **${price.toLocaleString('en-US')}** ${cfg.CASH_EMOJI}?\n\n${weapon.emoji} \`${weapon.uwid}\` \`${weapon.avgQuality}%\` ${weapon.name}`;
+	if (weapon.bossKey) description += '\n\n⚠️ **Warning:** This weapon is a Boss Weapon.';
+	const embed = { color, description };
+	const files = [];
+	if (hasSellImage()) {
+		embed.thumbnail = { url: `attachment://${SELL_IMAGE_NAME}` };
+		if (withFile) files.push({ attachment: SELL_IMAGE, name: SELL_IMAGE_NAME });
+	}
+	const id = (action) => `${PREFIX}:sw1:${action}:${ownerId}:${weapon.uwid}`;
 	const row = new ActionRowBuilder().addComponents(
 		new ButtonBuilder().setCustomId(id('sell')).setLabel('Sell').setEmoji(emojis.button(emojis.get('check'))).setStyle(ButtonStyle.Success).setDisabled(disabled),
 		new ButtonBuilder().setCustomId(id('cancel')).setLabel('Cancel').setEmoji(emojis.button(emojis.get('cross'))).setStyle(ButtonStyle.Danger).setDisabled(disabled)
@@ -256,4 +279,4 @@ async function crateViewMessage(ownerId, ownerName, uwids, index, crateMessageId
 /* Nama pemilik ala OwO: "@username" (teks biasa, bukan mention dan bukan display name) */
 const ownerTag = (user) => `@${String(user?.username ?? 'unknown').replace(/([\\_*~`|>])/g, '\\$1')}`;
 
-module.exports = { ownerTag, crateViewMessage, sellMessage, PREFIX, PER_PAGE, listMessage, helpText, RANK_NAMES, SORT_LABELS, detailEmbed, describeWeapon, rerollMessage, weaponIcons };
+module.exports = { ownerTag, crateViewMessage, sellMessage, sellOneMessage, PREFIX, PER_PAGE, listMessage, helpText, RANK_NAMES, SORT_LABELS, detailEmbed, describeWeapon, rerollMessage, weaponIcons };
