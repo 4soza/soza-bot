@@ -7,7 +7,7 @@
  * (Nama file/model masih "race" supaya tidak perlu migrasi.)
  */
 const {
-    ContainerBuilder, TextDisplayBuilder, SeparatorBuilder, SeparatorSpacingSize,
+    ContainerBuilder, TextDisplayBuilder, SeparatorBuilder, SeparatorSpacingSize, EmbedBuilder,
     ActionRowBuilder, ButtonBuilder, ButtonStyle, MessageFlags
 } = require('discord.js');
 const cfg = require('./config');
@@ -65,22 +65,30 @@ const unix = (date) => Math.floor(new Date(date).getTime() / 1000);
 const text = (content) => new TextDisplayBuilder().setContent(content);
 const divider = () => new SeparatorBuilder().setDivider(true).setSpacing(SeparatorSpacingSize.Small);
 const prizeLine = (race) => splitPrize(potOf(race), race.top).map((v, i) => `${PLACE_EMOJI[i]} \`${fmt(v)}\``).join('  ');
-const options = (container) => ({ components: [container], allowedMentions: NOMENTION });
+const options = (payload) => ({ ...payload, allowedMentions: NOMENTION });
 
-/* ---------- tampilan ---------- */
+/* ---------- tampilan (embed biasa, tanpa garis pembatas) ---------- */
 
-function lobbyContainer(race, { expired = false } = {}) {
+const WIN_FOOTER = () => `-# ${emojis.bossVictory()} Prizes are automatically added to the winners' balance!`;
+const botIcon = (client) => client?.user?.displayAvatarURL?.() || undefined;
+
+function lobbyPayload(client, race, { expired = false } = {}) {
     const count = race.players.length;
     const full = count >= MAX_PLAYERS;
     const mode = modeOf(race);
-    let status;
-    if (expired && race.cancelled) status = isPaid(race) ? '-# Cancelled by the host. All entry fees were refunded.' : '-# Cancelled by the sponsor. The prize was returned.';
-    else if (expired) status = isPaid(race)
-        ? `-# Expired: only ${count}/${MIN_PLAYERS} players joined. All entry fees were refunded.`
-        : `-# Expired: only ${count}/${MIN_PLAYERS} players joined. The prize was returned to the sponsor.`;
-    else if (full) status = `-# ${mode.full} Starting now...`;
-    else if (race.startAt) status = `-# Enough players! ${mode.enough} <t:${unix(race.startAt)}:R>.`;
-    else status = `-# Needs **${MIN_PLAYERS}** players to start. Expires <t:${unix(race.expiresAt)}:R>.`;
+    let note = null;
+    let footer;
+    if (expired && race.cancelled) footer = isPaid(race) ? 'Cancelled by the host. All entry fees were refunded.' : 'Cancelled by the sponsor. The prize was returned.';
+    else if (expired) footer = isPaid(race)
+        ? `Expired: only ${count}/${MIN_PLAYERS} players joined. All entry fees were refunded.`
+        : `Expired: only ${count}/${MIN_PLAYERS} players joined. The prize was returned to the sponsor.`;
+    else {
+        if (full) note = `${mode.full} Starting now...`;
+        else if (race.startAt) note = `Enough players! ${mode.enough} <t:${unix(race.startAt)}:R>.`;
+        const ord = ['1st', '2nd', '3rd'];
+        const shares = splitPrize(100, race.top).map((v, i) => `${ord[i]} (${v}%)`).join(', ');
+        footer = `${count >= MIN_PLAYERS ? `Minimum ${MIN_PLAYERS} players` : `Needs ${MIN_PLAYERS} players to start`} • ${shares}`;
+    }
 
     // Daftar pemain bernomor urutan join (yang join pertama nomor 1) + hewannya, sama seperti garis saat balapan.
     const width = String(count).length + 1;
@@ -92,21 +100,18 @@ function lobbyContainer(race, { expired = false } = {}) {
         }).join('\n\n')
         : mode.empty;
 
-    const container = new ContainerBuilder()
-        .setAccentColor(expired ? expiry.EXPIRED_COLOR : 0x7ab8f5)
-        .addTextDisplayComponents(text(expired
-            ? `### ${mode.icon} **<@${race.hostId}>${race.cancelled ? mode.cancelTitle : mode.expiredTitle}**`
-            : `### ${mode.icon} **<@${race.hostId}> ${mode.sponsoring}**`))
-        .addTextDisplayComponents(text([
-            isPaid(race)
-                ? `-# **Entry:** \`${fmt(race.entryFee)}\`  **Pot:** \`${fmt(potOf(race))}\`  **Winners:** \`${race.top}\`  **Players:** \`${count}/${MAX_PLAYERS}\``
-                : `-# **Prize:** \`${fmt(race.prize)}\`  **Winners:** \`${race.top}\`  **Players:** \`${count}/${MAX_PLAYERS}\``,
-            `-# ${prizeLine(race)}`
-        ].join('\n')))
-        .addSeparatorComponents(divider())
-        .addTextDisplayComponents(text(racers))
-        .addTextDisplayComponents(text(status))
-        .addSeparatorComponents(divider());
+    const title = expired
+        ? `### ${mode.icon} **<@${race.hostId}>${race.cancelled ? mode.cancelTitle : mode.expiredTitle}**`
+        : `### ${mode.icon} **<@${race.hostId}> ${mode.sponsoring}**`;
+    const stats = isPaid(race)
+        ? `**Entry:** \`${fmt(race.entryFee)}\`  **Pot:** \`${fmt(potOf(race))}\`  **Winners:** \`${race.top}\`  **Players:** \`${count}/${MAX_PLAYERS}\``
+        : `**Prize:** \`${fmt(race.prize)}\`  **Winners:** \`${race.top}\`  **Players:** \`${count}/${MAX_PLAYERS}\``;
+    const description = [title, stats, prizeLine(race), '', racers, note ? `\n${note}` : null].filter((v) => v !== null).join('\n');
+
+    const embed = new EmbedBuilder()
+        .setColor(expired ? expiry.EXPIRED_COLOR : 0x7ab8f5)
+        .setDescription(description)
+        .setFooter({ text: footer, iconURL: botIcon(client) });
     const row = new ActionRowBuilder().addComponents(
         new ButtonBuilder()
             .setCustomId(`${BUTTON_PREFIX}:join:${race._id}`)
@@ -126,19 +131,23 @@ function lobbyContainer(race, { expired = false } = {}) {
             .setStyle(ButtonStyle.Danger)
             .setDisabled(expired)
     );
-    container.addActionRowComponents(row);
-    return container;
+    return { embeds: [embed], components: [row] };
 }
 
-/** Satu garis pelari: ┈┈🐎┈┈🏁. Kalau hewan sudah sampai finish dan dia juara 1-3, medalinya muncul di samping namanya. */
+// Panjang garis jalan yang tampil (lebih pendek dari TRACK; posisi balapan diskalakan), garis tebal pakai **.
+const LANE_LEN = 10;
+const dashes = (n) => (n > 0 ? `**${'—'.repeat(n)}**` : '');
+
+/** Satu garis pelari: **———**🐎**——**🏁. Kalau hewan sudah sampai finish dan dia juara 1-3, medalinya muncul di samping namanya. */
 function laneLine(race, index, position, medals, running = false) {
     const id = race.players[index];
     const pos = Math.min(TRACK, Math.max(0, position ?? 0));
     const medal = pos >= TRACK ? medals.get(id) : null;
+    const before = pos >= TRACK ? LANE_LEN : Math.min(LANE_LEN - 1, Math.round((pos * LANE_LEN) / TRACK));
     // Nomor = urutan join (pemain yang join duluan nomor 1), dirata supaya garis tetap sejajar.
     const width = String(race.players.length).length + 1;
     const prefix = `\`${`${index + 1}.`.padStart(width)}\` `;
-    return `${prefix}${'┈'.repeat(pos)}${animalFor(race._id, index, running)}${'┈'.repeat(TRACK - pos)}🏁 <@${id}>${medal ? ` ${medal}` : ''}`;
+    return `${prefix}${dashes(before)}${animalFor(race._id, index, running)}${dashes(LANE_LEN - before)}🏁 <@${id}>${medal ? ` ${medal}` : ''}`;
 }
 
 // Baris kosong di antara garis pelari supaya tidak dempet.
@@ -147,64 +156,64 @@ const LANE_GAP = '\n\n';
 const medalsOf = (race) => new Map(race.results.map((r) => [r.userId, PLACE_EMOJI[r.place - 1]]));
 
 /** Frame balapan: satu garis per pelari, semua garis sama panjang. */
-function raceContainer(race, positions) {
+function racePayload(race, positions) {
     const medals = medalsOf(race);
     const lanes = race.players.map((_, i) => laneLine(race, i, positions[i], medals, true)).join(LANE_GAP);
-    return new ContainerBuilder()
-        .setAccentColor(0xf5a623)
-        .addTextDisplayComponents(text("### 🏇 **And they're off!**"))
-        .addTextDisplayComponents(text(`-# **Prize:** \`${fmt(race.prize)}\`  **Winners:** \`${race.top}\`  **Racers:** \`${race.players.length}\``))
-        .addSeparatorComponents(divider())
-        .addTextDisplayComponents(text(lanes));
+    const description = [
+        "### 🏇 **And they're off!**",
+        `**Prize:** \`${fmt(race.prize)}\`  **Winners:** \`${race.top}\`  **Racers:** \`${race.players.length}\``,
+        '',
+        lanes
+    ].join('\n');
+    return { embeds: [new EmbedBuilder().setColor(0xf5a623).setDescription(description)], components: [] };
 }
 
 /** Frame animasi: siapa masih di atas es, siapa yang sudah jatuh, dan siapa yang baru jatuh di putaran ini. */
-function iceContainer(race, frame, round) {
+function icePayload(race, frame, round) {
     const fallen = race.players.filter((id) => !frame.alive.includes(id));
     const news = round === 0
-        ? '-# Everyone steps onto the thin ice...'
-        : `-# 🧊 *CRACK!* ${frame.fell.map((id) => `<@${id}>`).join(', ')} fell into the freezing water!`;
-    const container = new ContainerBuilder()
-        .setAccentColor(0x7ab8f5)
-        .addTextDisplayComponents(text('### 🧊 **The ice is cracking!**'))
-        .addTextDisplayComponents(text(
-            `-# **Prize:** \`${fmt(race.prize)}\`  **Winners:** \`${race.top}\`  **On the ice:** \`${frame.alive.length}/${race.players.length}\``
-        ))
-        .addSeparatorComponents(divider())
-        .addTextDisplayComponents(text(`⛄ ${frame.alive.map((id) => `<@${id}>`).join(' ')}`));
-    if (fallen.length) container.addTextDisplayComponents(text(`🌊 ${fallen.map((id) => `<@${id}>`).join(' ')}`));
-    return container.addTextDisplayComponents(text(news));
+        ? 'Everyone steps onto the thin ice...'
+        : `🧊 *CRACK!* ${frame.fell.map((id) => `<@${id}>`).join(', ')} fell into the freezing water!`;
+    const description = [
+        '### 🧊 **The ice is cracking!**',
+        `**Prize:** \`${fmt(race.prize)}\`  **Winners:** \`${race.top}\`  **On the ice:** \`${frame.alive.length}/${race.players.length}\``,
+        '',
+        `⛄ ${frame.alive.map((id) => `<@${id}>`).join(' ')}`,
+        fallen.length ? `🌊 ${fallen.map((id) => `<@${id}>`).join(' ')}` : null,
+        '',
+        news
+    ].filter((v) => v !== null).join('\n');
+    return { embeds: [new EmbedBuilder().setColor(0x7ab8f5).setDescription(description)], components: [] };
 }
 
 /**
  * Hasil akhir. Balapan (kalau posisi akhir diketahui): hadiah juara di atas, lalu semua garis pelari dengan urutan
  * yang sama seperti saat balapan, medali di samping nama juara. Selain itu: daftar semua pemain urut juara. Hijau seperti game lain, abu-abu setelah kadaluarsa.
  */
-function finalContainer(race, { expired = false, positions = null } = {}) {
+function finalPayload(race, { expired = false, positions = null } = {}) {
     const prizes = new Map(race.results.map((r) => [r.userId, r]));
     const ranking = race.ranking?.length ? race.ranking : race.results.map((r) => r.userId);
     const podium = race.results.map((r) => `${PLACE_EMOJI[r.place - 1]} <@${r.userId}> won \`${fmt(r.payout)}\``).join('\n');
-    const container = new ContainerBuilder()
-        .setAccentColor(expired ? expiry.EXPIRED_COLOR : 0x00ff00)
-        .addTextDisplayComponents(text(`### 🏆 **${modeOf(race).done}**`))
-        .addTextDisplayComponents(text(`-# **Prize:** \`${fmt(race.prize)}\`  **${isPaid(race) ? 'Host' : 'Sponsor'}:** <@${race.hostId}>  **Players:** \`${race.players.length}\``))
-        .addSeparatorComponents(divider());
-
+    const head = [
+        `### ${emojis.bossVictory()} **${modeOf(race).done}**`,
+        `**Prize:** \`${fmt(race.prize)}\`  **${isPaid(race) ? 'Host' : 'Sponsor'}:** <@${race.hostId}>  **Players:** \`${race.players.length}\``,
+        ''
+    ];
+    let body;
     if (isRace(race) && positions) {
         const medals = medalsOf(race);
         // Urutan garis sama seperti saat balapan (urutan join), tanpa nomor; juara ditandai medali.
-        const lanes = race.players.map((_, i) => laneLine(race, i, positions[i], medals)).join(LANE_GAP);
-        return container
-            .addTextDisplayComponents(text(podium))
-            .addSeparatorComponents(divider())
-            .addTextDisplayComponents(text(lanes));
+        body = [podium, '', race.players.map((_, i) => laneLine(race, i, positions[i], medals)).join(LANE_GAP)];
+    } else {
+        body = [ranking.map((id, i) => {
+            const win = prizes.get(id);
+            return win ? `${PLACE_EMOJI[win.place - 1]} <@${id}> won \`${fmt(win.payout)}\`` : `\`${i + 1}.\` <@${id}>`;
+        }).join('\n')];
     }
-
-    const lines = ranking.map((id, i) => {
-        const win = prizes.get(id);
-        return win ? `${PLACE_EMOJI[win.place - 1]} <@${id}> won \`${fmt(win.payout)}\`` : `\`${i + 1}.\` <@${id}>`;
-    });
-    return container.addTextDisplayComponents(text(lines.join('\n')));
+    const embed = new EmbedBuilder()
+        .setColor(expired ? expiry.EXPIRED_COLOR : 0x00ff00)
+        .setDescription([...head, ...body, '', WIN_FOOTER()].join('\n'));
+    return { embeds: [embed], components: [] };
 }
 
 /**
@@ -220,10 +229,8 @@ function winnersContainer(race) {
     return new ContainerBuilder()
         .setAccentColor(0x00ff00)
         .addTextDisplayComponents(text(`# ${emojis.bossShock()} ${title} ${emojis.raceTrophy()}`))
-        .addSeparatorComponents(divider())
         .addTextDisplayComponents(text(lines.join('\n')))
-        .addSeparatorComponents(divider())
-        .addTextDisplayComponents(text(`-# ${emojis.bossAccept()} The prize has been added to each winner's balance!`));
+        .addTextDisplayComponents(text(WIN_FOOTER()));
 }
 
 async function announceWinners(client, race) {
@@ -325,7 +332,7 @@ async function processRace(client, raceId) {
             ).lean();
             if (updated) {
                 schedule(client, updated);
-                await expiry.editMessage(client, updated.channelId, updated.messageId, options(lobbyContainer(updated)));
+                await expiry.editMessage(client, updated.channelId, updated.messageId, options(lobbyPayload(client, updated)));
             }
             return;
         }
@@ -349,7 +356,7 @@ async function expireRace(client, race) {
 /** Kembalikan hadiah lalu abu-abukan pesannya. Kalau refund gagal, dokumen dibiarkan agar sweeper mengulang. */
 async function finishExpired(client, race) {
     if (!(await refundHost(race))) return;
-    await expiry.editMessage(client, race.channelId, race.messageId, options(lobbyContainer(race, { expired: true })));
+    await expiry.editMessage(client, race.channelId, race.messageId, options(lobbyPayload(client, race, { expired: true })));
     await Race.deleteOne({ _id: race._id, status: 'expired' });
 }
 
@@ -387,17 +394,17 @@ async function runRace(client, race, frames) {
         } catch (error) {
             console.warn(`[FUNECONOMY] Race message not found: ${error.message}`);
         }
-        const edit = (container) => message?.edit(options(container)).catch(() => {});
+        const edit = (payload) => message?.edit(options(payload)).catch(() => {});
 
         for (let round = 0; round < frames.length; round += 1) {
-            await edit(isRace(race) ? raceContainer(race, frames[round]) : iceContainer(race, frames[round], round));
+            await edit(isRace(race) ? racePayload(race, frames[round]) : icePayload(race, frames[round], round));
             await sleep(isRace(race) ? RACE_FRAME_MS : FRAME_MS);
         }
         const last = isRace(race) ? frames[frames.length - 1] : null;
-        await edit(finalContainer(race, { positions: last }));
+        await edit(finalPayload(race, { positions: last }));
         if (paid) await Race.deleteOne({ _id: race._id, status: 'racing' });
         await announceWinners(client, race);
-        expiry.scheduleFinished(client, race, (r) => options(finalContainer(r, { expired: true, positions: last })));
+        expiry.scheduleFinished(client, race, (r) => options(finalPayload(r, { expired: true, positions: last })));
     } finally {
         animating.delete(key);
     }
@@ -428,9 +435,9 @@ async function expireStaleRaces(client) {
     for (const race of await Race.find({ status: 'racing', updatedAt: { $lte: old } }).limit(25).lean()) {
         if (animating.has(String(race._id))) continue;
         if (!(await creditResults(race))) continue;
-        await expiry.editMessage(client, race.channelId, race.messageId, options(finalContainer(race)));
+        await expiry.editMessage(client, race.channelId, race.messageId, options(finalPayload(race)));
         await Race.deleteOne({ _id: race._id, status: 'racing' });
-        expiry.scheduleFinished(client, race, (r) => options(finalContainer(r, { expired: true })));
+        expiry.scheduleFinished(client, race, (r) => options(finalPayload(r, { expired: true })));
     }
 }
 
@@ -504,7 +511,7 @@ async function handleButton(interaction) {
         }
     }
 
-    await interaction.update(options(lobbyContainer(updated)));
+    await interaction.update(options(lobbyPayload(interaction.client, updated)));
     if (updated.players.length >= MAX_PLAYERS) {
         processRace(interaction.client, updated._id).catch((error) => console.error('[FUNECONOMY] Race start failed:', error));
     }
@@ -541,7 +548,7 @@ async function handleLeave(interaction, race) {
             schedule(interaction.client, updated);
         }
     }
-    await interaction.update(options(lobbyContainer(updated)));
+    await interaction.update(options(lobbyPayload(interaction.client, updated)));
 }
 
 /** Tombol Start / Cancel: hanya sponsor. */
@@ -650,7 +657,7 @@ async function startPaid(message, args, client) {
 
         let sent;
         try {
-            sent = await message.channel.send({ ...options(lobbyContainer(race)), flags: MessageFlags.IsComponentsV2 });
+            sent = await message.channel.send(options(lobbyPayload(message.client, race)));
         } catch (error) {
             await Race.deleteOne({ _id: race._id });
             await refundEntries(race);
@@ -720,7 +727,7 @@ async function startGame(message, args, client, mode) {
 
         let sent;
         try {
-            sent = await message.channel.send({ ...options(lobbyContainer(race)), flags: MessageFlags.IsComponentsV2 });
+            sent = await message.channel.send(options(lobbyPayload(message.client, race)));
         } catch (error) {
             await Race.deleteOne({ _id: race._id });
             await refundHost(race);
