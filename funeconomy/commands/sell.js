@@ -9,7 +9,7 @@ const { parseExchangeArgs, rankSummary } = require('../zoo/args');
 const ringShop = require('../shop/ringShop');
 const weaponDb = require('../battle/weaponDb');
 const weaponView = require('../battle/weaponView');
-const { EXPIRE_MS, EXPIRED_COLOR } = require('../gameExpiry');
+const { EXPIRE_MS } = require('../gameExpiry');
 
 // Rank senjata untuk jual: cw uw rw ew mw lw fw (atau "uncommonweapons"). Kata "common"/"rare" sendiri tetap jual hewan.
 function weaponRank(token) {
@@ -38,6 +38,21 @@ async function sellRanks(userId, rankIds) {
     return { taken, total };
 }
 
+/** Setelah 10 menit tombol konfirmasi dimatikan (warna embed tetap, gambar tidak dikirim ulang). */
+function expireSellButtons(sent, build) {
+    const timer = setTimeout(async () => {
+        try {
+            const fresh = await sent.fetch().catch(() => null);
+            const stillAsking = fresh?.components?.[0]?.components?.[0]?.disabled === false;
+            if (!stillAsking) return; // sudah dijual / dibatalkan
+            await fresh.edit({ ...build({ disabled: true, withFile: false }), allowedMentions: { parse: [] } });
+        } catch (error) {
+            console.error('[FUNECONOMY] Could not expire sell message:', error.message);
+        }
+    }, EXPIRE_MS);
+    timer.unref?.();
+}
+
 module.exports = {
     name: 'sell',
     aliases: [],
@@ -64,22 +79,7 @@ module.exports = {
             const sent = await message.channel.send({
                 ...weaponView.sellMessage(userId, wRank, weapons), allowedMentions: { parse: [] }
             });
-            // Kadaluarsa seperti boss: abu-abu, tombol mati. Lampiran dikirim ulang dengan attachments: [] supaya gambar tidak dobel.
-            const timer = setTimeout(async () => {
-                try {
-                    const fresh = await sent.fetch().catch(() => null);
-                    const stillAsking = fresh?.components?.[0]?.components?.[0]?.disabled === false;
-                    if (!stillAsking) return; // sudah dijual / dibatalkan
-                    await fresh.edit({
-                        ...weaponView.sellMessage(userId, wRank, weapons, { disabled: true, color: EXPIRED_COLOR }),
-                        attachments: [],
-                        allowedMentions: { parse: [] }
-                    });
-                } catch (error) {
-                    console.error('[FUNECONOMY] Could not expire sell message:', error.message);
-                }
-            }, EXPIRE_MS);
-            timer.unref?.();
+            expireSellButtons(sent, (disabledOptions) => weaponView.sellMessage(userId, wRank, weapons, disabledOptions));
             return sent;
         }
 
@@ -87,14 +87,17 @@ module.exports = {
         if (parsed.error === 'notfound' && args.length === 1 && weaponDb.expandUWID(args[0])) {
             if (onCooldown(message, 'sell')) return;
             cooldown.start('sell', userId);
-            const result = await weaponDb.removeWeapon(userId, weaponDb.expandUWID(args[0]));
-            if (result.error === 'equipped') return err(message, name, 'please unequip the weapon to sell it!');
-            if (result.error === 'unsellable') return err(message, name, 'This weapon cannot be sold!');
-            if (result.error === 'favorite') return err(message, name, 'unfavorite this weapon to sell it!');
-            if (result.error) return err(message, name, 'I could not find that animal, rank or weapon!');
-            const price = weaponDb.SELL_PRICES[result.weapon.rank.name];
-            await Economy.add(userId, price);
-            return send(message, `**🔪 | ${name}** sold ${result.weapon.rank.emoji}${result.weapon.emoji} **${result.weapon.name}** for **${cfg.CASH_EMOJI} ${fmt(price)}**`);
+            // Konfirmasi dulu seperti OwO (senjata boss dapat peringatan); penjualannya di battleButtons.
+            const uwid = weaponDb.expandUWID(args[0]);
+            const doc = await weaponDb.getWeaponDoc(uwid, userId);
+            const weapon = doc ? weaponDb.parseWeapon(doc) : null;
+            if (!weapon) return err(message, name, 'I could not find that animal, rank or weapon!');
+            if (doc.animal) return err(message, name, 'please unequip the weapon to sell it!');
+            if (weapon.unsellable) return err(message, name, 'This weapon cannot be sold!');
+            if (doc.favorite) return err(message, name, 'unfavorite this weapon to sell it!');
+            const sent = await message.channel.send({ ...weaponView.sellOneMessage(userId, weapon), allowedMentions: { parse: [] } });
+            expireSellButtons(sent, (disabledOptions) => weaponView.sellOneMessage(userId, weapon, disabledOptions));
+            return sent;
         }
 
         if (parsed.error === 'none') return err(message, name, 'Please specify what rank/animal to sell!');
